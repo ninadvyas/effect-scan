@@ -9,6 +9,7 @@ export {
 	getDepNames,
 	getEffectHookSources,
 	parseDepNames,
+	peekEffectLocation,
 	type ReadSource,
 } from "./dep-names";
 export {
@@ -53,6 +54,7 @@ export {
 	createEngine,
 	createStore,
 	type EffectEvent,
+	type EffectSlot,
 	type Engine,
 	type EngineOptions,
 	type Finding,

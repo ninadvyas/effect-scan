@@ -1,6 +1,6 @@
 import { type Fiber, getFiberId } from "bippy";
 import { createCleanupDetector } from "./cleanup";
-import { getDepNames } from "./dep-names";
+import { getDepNames, peekEffectLocation } from "./dep-names";
 import { type EffectRun, scanEffects } from "./effects";
 import { createLoopDetector, effectKey } from "./loops";
 import { createNetworkTracer } from "./network";
@@ -140,6 +140,19 @@ export interface EffectEvent {
 	changed: string[];
 	duration: number | null;
 	setState: boolean;
+	/** Original `file:line:column` of the effect call, once resolved. */
+	source?: string;
+}
+
+/** One effect of a component type, aggregated over all its runs. */
+export interface EffectSlot {
+	component: string;
+	index: number;
+	kind: EffectEvent["kind"];
+	runs: number;
+	/** Total time in the effect body, ms (passive effects only). */
+	totalMs: number;
+	last: EffectEvent;
 }
 export interface RequestEvent {
 	type: "request";
@@ -190,6 +203,7 @@ const now = () => performance.now();
 export const createStore = (bufferSize = 2000) => {
 	const events: ScanEvent[] = [];
 	const findings = new Map<string, Finding>();
+	const slots = new Map<string, EffectSlot>();
 	const listeners = new Set<() => void>();
 	let effects = 0;
 	let requests = 0;
@@ -210,8 +224,25 @@ export const createStore = (bufferSize = 2000) => {
 	const store = {
 		push(event: ScanEvent) {
 			if (paused) return;
-			if (event.type === "effect") effects++;
-			else requests++;
+			if (event.type === "effect") {
+				effects++;
+				const key = `${event.component}#${event.index}`;
+				const slot = slots.get(key);
+				const ms = event.duration ?? 0;
+				if (slot) {
+					slot.runs++;
+					slot.totalMs += ms;
+					slot.last = event;
+				} else
+					slots.set(key, {
+						component: event.component,
+						index: event.index,
+						kind: event.kind,
+						runs: 1,
+						totalMs: ms,
+						last: event,
+					});
+			} else requests++;
 			events.push(event);
 			if (events.length > bufferSize)
 				events.splice(0, events.length - bufferSize);
@@ -254,6 +285,7 @@ export const createStore = (bufferSize = 2000) => {
 		},
 		getFindings: () => [...findings.values()],
 		getEvents: () => [...events],
+		getSlots: () => [...slots.values()],
 		getReport(): Report {
 			const list = store.getFindings();
 			const by = (s: Severity) => list.filter((f) => f.severity === s).length;
@@ -286,6 +318,7 @@ export const createStore = (bufferSize = 2000) => {
 		clear() {
 			events.length = 0;
 			findings.clear();
+			slots.clear();
 			effects = 0;
 			requests = 0;
 			notify();
@@ -400,6 +433,7 @@ export const createEngine = ({
 	});
 	const net = network ? createNetworkTracer({ store, add }) : null;
 	const setStateRuns = new Map<string, number>();
+
 	const stop = scanEffects({
 		onRun: (run) => {
 			deps.observeRun(run);
@@ -422,6 +456,7 @@ export const createEngine = ({
 				duration: exec.duration,
 				setState: exec.setState,
 			};
+			event.source = peekEffectLocation(run.fiber, run.index);
 			store.push(event);
 			try {
 				onEffect?.(event, run.fiber);
@@ -430,6 +465,7 @@ export const createEngine = ({
 				names(run.fiber, run.index).then((list) => {
 					if (!list) return;
 					event.changed = run.changed.map((i) => depName(list, i));
+					event.source = peekEffectLocation(run.fiber, run.index);
 					store.touch();
 				});
 			if (exec.duration !== null && exec.duration > slowMs)

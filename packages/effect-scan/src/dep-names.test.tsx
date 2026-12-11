@@ -3,7 +3,7 @@ import { type Fiber, getFiber, isCompositeFiber, traverseFiber } from "bippy";
 import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
-import { getDepNames, parseDepNames } from "./dep-names";
+import { getDepNames, parseDepNames, projectPath } from "./dep-names";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -56,4 +56,16 @@ test("maps a component's effects to their dependency names, including custom hoo
 	const fiber = traverseFiber(host, (f) => isCompositeFiber(f), true) as Fiber;
 	const names = await getDepNames(fiber, (file) => readFile(file, "utf8"));
 	expect(names).toEqual([["id", "name"], null, ["value"]]);
+});
+
+test("projectPath resolves bundle-relative source paths", () => {
+	const bundle = "http://localhost:5173/src/pages/a.tsx?t=1";
+	expect(projectPath("a.tsx", bundle)).toBe("src/pages/a.tsx");
+	expect(projectPath("../lib/b.ts", bundle)).toBe("src/lib/b.ts");
+	expect(projectPath("/Users/me/app/c.tsx", bundle)).toBe(
+		"/Users/me/app/c.tsx",
+	);
+	expect(projectPath("webpack://app/./d.tsx", bundle)).toBe(
+		"webpack://app/./d.tsx",
+	);
 });

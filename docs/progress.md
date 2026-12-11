@@ -18,7 +18,7 @@
 ## Phase 2 — Overlay + toolbar
 - [x] 2.1 canvas overlay: pulse on effect fire, severity colours
 - [x] 2.2 toolbar shell, `effect-scan/auto` + `auto.global.js` entry points
-- [ ] 2.3 Effects tab
+- [x] 2.3 Effects tab: grouped slots, findings + fix, filters, open-in-editor links
 - [ ] 2.4 inspect mode
 - [ ] 2.5 Copy for agent
 

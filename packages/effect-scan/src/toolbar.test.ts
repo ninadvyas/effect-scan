@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createStore, type Store } from "./store";
-import { createToolbar, esc, type Toolbar } from "./toolbar";
+import { createStore, type EffectEvent, type Store } from "./store";
+import { createToolbar, effectsTab, esc, type Toolbar } from "./toolbar";
 
 let store: Store;
 let bar: Toolbar;
@@ -37,7 +37,7 @@ test("opens, switches tabs, remembers open state", async () => {
 	expect(JSON.parse(localStorage.getItem("effect-scan:toolbar") ?? "")).toEqual(
 		{ open: true },
 	);
-	expect(q(".body").textContent).toContain("No problems found yet.");
+	expect(q(".body").textContent).toContain("No effects recorded yet.");
 	store.push({
 		type: "request",
 		at: 5,
@@ -127,4 +127,93 @@ test("destroy removes the host and survives broken storage", () => {
 
 test("esc escapes html", () => {
 	expect(esc(`<a href="x">&'`)).toBe("&#60;a href=&#34;x&#34;&#62;&#38;&#39;");
+});
+
+const effect = (over: Partial<EffectEvent> = {}): EffectEvent => ({
+	type: "effect",
+	at: 0,
+	component: "List",
+	fiberId: 1,
+	index: 0,
+	kind: "passive",
+	reason: "deps-changed",
+	changed: ["userId"],
+	duration: 1.25,
+	setState: false,
+	...over,
+});
+
+test("store aggregates runs per effect slot beyond the ring buffer", () => {
+	const s = createStore(2);
+	for (let i = 0; i < 5; i++) s.push(effect());
+	s.push(effect({ index: 1, kind: "layout", duration: null }));
+	expect(s.getEvents()).toHaveLength(2);
+	const [a, b] = s.getSlots();
+	expect(a).toMatchObject({
+		component: "List",
+		index: 0,
+		runs: 5,
+		totalMs: 6.25,
+	});
+	expect(b).toMatchObject({ index: 1, kind: "layout", runs: 1 });
+	s.clear();
+	expect(s.getSlots()).toEqual([]);
+});
+
+test("effects tab groups slots and findings by component, worst first", () => {
+	const s = createStore();
+	s.push(effect({ source: "/app/src/List.tsx:12:3" }));
+	s.push(effect({ component: "Feed", reason: "mount", changed: [] }));
+	s.addFinding({
+		rule: "E3",
+		key: "Feed#0",
+		component: "Feed",
+		effect: 0,
+		message: "loops",
+	});
+	s.addFinding({
+		rule: "E2",
+		key: "List#0",
+		component: "List",
+		effect: 0,
+		message: "unstable",
+	});
+	const html = (filter = {}) => {
+		const el = document.createElement("div");
+		el.innerHTML = effectsTab(s.getFindings(), s.getSlots(), {
+			severity: "",
+			query: "",
+			...filter,
+		});
+		return el;
+	};
+	const all = html();
+	const titles = [...all.querySelectorAll(".comp b")].map((b) => b.textContent);
+	expect(titles).toEqual(["Feed", "List"]);
+	expect(all.textContent).toContain("Fix: The effect sets state");
+	expect(all.textContent).toContain(
+		"#1 useEffect 1 run · changed userId · 1.3ms",
+	);
+	expect(all.querySelector("[data-open]")?.textContent).toBe("List.tsx:12:3");
+	expect(html({ severity: "error" }).querySelectorAll(".comp")).toHaveLength(1);
+	expect(html({ query: "lis" }).querySelector(".comp b")?.textContent).toBe(
+		"List",
+	);
+	expect(html({ query: "zzz" }).textContent).toContain("Nothing matches");
+});
+
+test("filter inputs re-render the effects list and keep focus", () => {
+	store.push(effect());
+	store.push(effect({ component: "Feed" }));
+	click(".pill");
+	const input = q<HTMLInputElement>("[data-filter=query]");
+	input.focus();
+	input.value = "feed";
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+	expect(
+		[...bar.root.querySelectorAll(".comp b")].map((b) => b.textContent),
+	).toEqual(["Feed"]);
+	expect(bar.root.activeElement).toBe(input);
+	click("[data-tab=network]");
+	expect(q(".tools").hidden).toBe(true);
 });

@@ -1,5 +1,12 @@
 import { COLORS } from "./overlay";
-import type { Finding, ScanEvent, Severity, Store } from "./store";
+import type {
+	EffectEvent,
+	EffectSlot,
+	Finding,
+	ScanEvent,
+	Severity,
+	Store,
+} from "./store";
 
 const STATE_KEY = "effect-scan:toolbar";
 const TABS = ["effects", "network", "timeline"] as const;
@@ -51,6 +58,13 @@ button:hover{border-color:#B4F34A}
 .tabs button[aria-selected=true]{color:${COLORS.ok};border-color:#2A2A2A;background:#1A1A1A}
 .body{overflow:auto;padding:4px 10px 10px;flex:1}
 .row{padding:6px 0;border-bottom:1px solid #1A1A1A;overflow-wrap:anywhere}
+.tools{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid #222}
+.tools input,.tools select{background:#1A1A1A;border:1px solid #2A2A2A;border-radius:6px;padding:2px 6px}
+.tools input{flex:1;min-width:0}
+.comp{padding:8px 0;border-bottom:1px solid #1A1A1A;overflow-wrap:anywhere}
+.finding{margin:6px 0 6px 8px;padding-left:8px;border-left:2px solid #2A2A2A}
+.slot{margin:4px 0 0 8px}
+a{color:${COLORS.ok}}
 .muted{color:#888}
 .empty{color:#888;padding:24px 0;text-align:center}
 `;
@@ -63,17 +77,87 @@ const counts = (findings: Finding[]) =>
 
 const empty = (text: string) => `<div class="empty">${esc(text)}</div>`;
 
-const effectsTab = (findings: Finding[]) => {
-	if (!findings.length) return empty("No problems found yet.");
-	return [...findings]
-		.sort(
-			(a, b) =>
-				SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
-				b.count - a.count,
-		)
+export interface EffectsFilter {
+	severity: Severity | "";
+	query: string;
+}
+
+const MAX_GROUPS = 100;
+const rank = (list: Finding[]) =>
+	Math.min(3, ...list.map((f) => SEVERITIES.indexOf(f.severity)));
+const shortPath = (source: string) => source.split(/[\\/]/).pop() ?? source;
+const why = (e: EffectEvent) =>
+	e.reason === "deps-changed"
+		? `changed ${e.changed.join(", ") || "deps"}`
+		: e.reason === "mount"
+			? "mount"
+			: "no deps, every render";
+
+const findingRow = (f: Finding) =>
+	`<div class="finding"><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span>${f.count > 1 ? ` <span class="muted">${f.count}×</span>` : ""}<div>${esc(f.message)}</div><div class="muted">Fix: ${esc(f.fix)}</div></div>`;
+
+const slotRow = (s: EffectSlot) => {
+	const e = s.last;
+	const ms = e.duration === null ? "" : ` · ${e.duration.toFixed(1)}ms`;
+	const src = e.source
+		? ` <a href="#" data-open="${esc(e.source)}" title="Open ${esc(e.source)} in editor">${esc(shortPath(e.source))}</a>`
+		: "";
+	return `<div class="slot"><span>#${s.index + 1} ${s.kind === "layout" ? "useLayoutEffect" : "useEffect"}</span> <span class="muted">${s.runs} run${s.runs === 1 ? "" : "s"} · ${esc(why(e))}${ms}</span>${src}</div>`;
+};
+
+/** Effects grouped by component: findings first, then each effect slot. */
+export const effectsTab = (
+	findings: Finding[],
+	slots: EffectSlot[],
+	{ severity, query }: EffectsFilter,
+) => {
+	const q = query.trim().toLowerCase();
+	const groups = new Map<
+		string,
+		{ findings: Finding[]; slots: EffectSlot[] }
+	>();
+	const group = (c: string) => {
+		let g = groups.get(c);
+		if (!g) {
+			g = { findings: [], slots: [] };
+			groups.set(c, g);
+		}
+		return g;
+	};
+	for (const f of findings)
+		if (!severity || f.severity === severity)
+			group(f.component).findings.push(f);
+	for (const s of slots)
+		if (!severity || groups.has(s.component)) group(s.component).slots.push(s);
+	const list = [...groups]
+		.filter(([c]) => !q || c.toLowerCase().includes(q))
+		.map(([c, g]) => ({
+			c,
+			...g,
+			rank: rank(g.findings),
+			runs: g.slots.reduce((n, s) => n + s.runs, 0),
+		}))
+		.sort((a, b) => a.rank - b.rank || b.runs - a.runs)
+		.slice(0, MAX_GROUPS);
+	if (!list.length)
+		return empty(
+			findings.length || slots.length
+				? "Nothing matches the filter."
+				: "No effects recorded yet.",
+		);
+	return list
 		.map(
-			(f) =>
-				`<div class="row"><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span> <span class="muted">${esc(f.component)}${f.count > 1 ? ` · ${f.count}×` : ""}</span><div>${esc(f.message)}</div></div>`,
+			(g) =>
+				`<section class="comp"><div><b>${esc(g.c)}</b> <span class="muted">${g.slots.length} effect${g.slots.length === 1 ? "" : "s"} · ${g.runs} run${g.runs === 1 ? "" : "s"}</span></div>${g.findings
+					.sort(
+						(a, b) =>
+							SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity),
+					)
+					.map(findingRow)
+					.join("")}${g.slots
+					.sort((a, b) => a.index - b.index)
+					.map(slotRow)
+					.join("")}</section>`,
 		)
 		.join("");
 };
@@ -106,6 +190,11 @@ const timelineTab = (events: ScanEvent[]) => {
 		.join("");
 };
 
+/** Asks the dev server to open a file (Vite's `/__open-in-editor`). */
+const openInEditor = (source: string) => {
+	fetch(`/__open-in-editor?file=${encodeURIComponent(source)}`).catch(() => {});
+};
+
 /**
  * Shadow-DOM toolbar: a pill with finding counts that expands to a panel.
  * Draggable, remembers position, Alt+Shift+E toggles. Self-disables on error.
@@ -122,6 +211,7 @@ export const createToolbar = (store: Store) => {
 			<button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
 		</div>
 		<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t[0]?.toUpperCase()}${t.slice(1)}</button>`).join("")}</div>
+		<div class="tools"><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"></div>
 		<div class="body"></div>
 	</div>
 </div>`;
@@ -134,6 +224,7 @@ export const createToolbar = (store: Store) => {
 
 	const state = load();
 	let tab: Tab = "effects";
+	const filter: EffectsFilter = { severity: "", query: "" };
 	let raf = 0;
 	let dead = false;
 
@@ -169,10 +260,11 @@ export const createToolbar = (store: Store) => {
 					"aria-selected",
 					String(b.getAttribute("data-tab") === tab),
 				);
+			$<HTMLElement>(".tools").hidden = tab !== "effects";
 			if (state.open)
 				body.innerHTML =
 					tab === "effects"
-						? effectsTab(findings)
+						? effectsTab(findings, store.getSlots(), filter)
 						: tab === "network"
 							? networkTab(store.getEvents())
 							: timelineTab(store.getEvents());
@@ -225,8 +317,24 @@ export const createToolbar = (store: Store) => {
 		}),
 	);
 
+	shadow.addEventListener("input", (e) =>
+		guard(() => {
+			const t = e.target as HTMLInputElement;
+			const key = t.getAttribute("data-filter");
+			if (key === "query") filter.query = t.value;
+			else if (key === "severity") filter.severity = t.value as Severity | "";
+			render();
+		}),
+	);
+
 	shadow.addEventListener("click", (e) =>
 		guard(() => {
+			const link = (e.target as Element).closest("[data-open]");
+			if (link) {
+				e.preventDefault();
+				openInEditor(link.getAttribute("data-open") ?? "");
+				return;
+			}
 			const t = (e.target as Element).closest("button");
 			if (!t) return;
 			if (dragged) {
