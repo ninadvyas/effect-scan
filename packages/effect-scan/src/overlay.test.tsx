@@ -1,17 +1,42 @@
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { COLORS, colorFor, hostElements, labelFor } from "./overlay";
+import {
+	COLORS,
+	colorFor,
+	createOverlay,
+	hostElements,
+	labelFor,
+	type Overlay,
+} from "./overlay";
 import { start, stop } from "./start";
-import type { EffectEvent, Finding } from "./store";
+import {
+	createEngine,
+	createStore,
+	type EffectEvent,
+	type Engine,
+	type Finding,
+} from "./store";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+let engine: Engine | null = null;
+let overlay: Overlay | null = null;
+const startOverlay = () => {
+	const store = createStore();
+	const o = createOverlay(store);
+	overlay = o;
+	engine = createEngine({ store, onEffect: (e, f) => o.pulse(e, f) });
+};
+
 afterEach(() => {
+	engine?.stop();
+	overlay?.destroy();
 	stop();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 const event = (over: Partial<EffectEvent> = {}): EffectEvent => ({
@@ -84,7 +109,7 @@ test("pulses are batched per frame and drawn on the component's DOM nodes", asyn
 		measureText: () => ({ width: 50 }),
 	} as unknown as CanvasRenderingContext2D);
 
-	start({ ui: true });
+	startOverlay();
 	expect(document.querySelector("[data-effect-scan=overlay]")).not.toBeNull();
 	const root = createRoot(document.createElement("div"));
 	await act(async () => root.render(<Box />));
@@ -97,9 +122,8 @@ test("pulses are batched per frame and drawn on the component's DOM nodes", asyn
 	expect(frames).toHaveLength(1);
 	(frames.shift() as FrameRequestCallback)(1700);
 	expect(frames).toHaveLength(0);
-	stop();
+	overlay?.destroy();
 	expect(document.querySelector("[data-effect-scan=overlay]")).toBeNull();
-	vi.unstubAllGlobals();
 });
 
 test("hostElements stops at the first DOM node of each branch", () => {
@@ -117,6 +141,7 @@ test("hostElements stops at the first DOM node of each branch", () => {
 test("without a canvas context the overlay stays idle", async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	start({ ui: true });
+	expect(document.querySelector("[data-effect-scan=toolbar]")).not.toBeNull();
 	const root = createRoot(document.createElement("div"));
 	await act(async () => root.render(<Box />));
 	await new Promise((r) => requestAnimationFrame(r));

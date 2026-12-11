@@ -7,9 +7,10 @@ import {
 	type Report,
 	toMarkdown,
 } from "./store";
+import { createToolbar, type Toolbar } from "./toolbar";
 
 export interface StartOptions extends EngineOptions {
-	/** Show the in-page overlay. Default false. */
+	/** Show the in-page overlay and toolbar. Default false. */
 	ui?: boolean;
 }
 
@@ -26,6 +27,7 @@ declare global {
 
 let engine: Engine | null = null;
 let overlay: Overlay | null = null;
+let toolbar: Toolbar | null = null;
 
 /** Start scanning (idempotent). Exposes `window.__EFFECT_SCAN__` for agents and the CLI. */
 export const start = (options: StartOptions = {}): Engine => {
@@ -35,6 +37,7 @@ export const start = (options: StartOptions = {}): Engine => {
 	if (ui && typeof document !== "undefined") {
 		try {
 			overlay = createOverlay(store);
+			toolbar = createToolbar(store);
 		} catch {}
 	}
 	const e = createEngine({
@@ -60,5 +63,7 @@ export const stop = () => {
 	engine = null;
 	overlay?.destroy();
 	overlay = null;
+	toolbar?.destroy();
+	toolbar = null;
 	globalThis.__EFFECT_SCAN__ = undefined;
 };

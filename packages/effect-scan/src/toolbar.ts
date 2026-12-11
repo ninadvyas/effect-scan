@@ -1,0 +1,285 @@
+import { COLORS } from "./overlay";
+import type { Finding, ScanEvent, Severity, Store } from "./store";
+
+const STATE_KEY = "effect-scan:toolbar";
+const TABS = ["effects", "network", "timeline"] as const;
+type Tab = (typeof TABS)[number];
+const SEVERITIES: Severity[] = ["error", "warning", "info"];
+const MAX_ROWS = 200;
+
+export const esc = (value: unknown) =>
+	String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+interface SavedState {
+	x?: number;
+	y?: number;
+	open?: boolean;
+}
+const load = (): SavedState => {
+	try {
+		return JSON.parse(localStorage.getItem(STATE_KEY) ?? "{}") ?? {};
+	} catch {
+		return {};
+	}
+};
+const save = (state: SavedState) => {
+	try {
+		localStorage.setItem(STATE_KEY, JSON.stringify(state));
+	} catch {}
+};
+
+const CSS = `
+:host{all:initial}
+.es{position:fixed;z-index:2147483647;font:12px/1.45 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color:#EDEDED}
+button,input,select{font:inherit;color:inherit}
+button{background:#1A1A1A;border:1px solid #2A2A2A;border-radius:6px;padding:2px 8px;cursor:pointer}
+button:hover{border-color:#B4F34A}
+:focus-visible{outline:1px solid #B4F34A;outline-offset:1px}
+[hidden]{display:none!important}
+.pill{display:flex;gap:10px;align-items:center;background:#0A0A0A;border:1px solid #2A2A2A;border-radius:999px;padding:6px 12px;cursor:grab;box-shadow:0 4px 20px rgba(0,0,0,.4)}
+.dot{width:8px;height:8px;border-radius:50%;background:${COLORS.ok}}
+.paused .dot{background:#555}
+.counts{display:flex;gap:10px}
+.n::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;background:currentColor;vertical-align:1px}
+.error{color:${COLORS.error}}.warning{color:${COLORS.warning}}.info{color:${COLORS.info}}
+.panel{width:min(460px,calc(100vw - 16px));height:min(520px,calc(100vh - 16px));display:flex;flex-direction:column;background:#0A0A0A;border:1px solid #2A2A2A;border-radius:10px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111;border-bottom:1px solid #222;cursor:grab}
+.head b{color:${COLORS.ok};font-weight:600}
+.head .counts{margin-right:auto}
+.tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid #222;background:#111}
+.tabs button{background:none;border-color:transparent;color:#999}
+.tabs button[aria-selected=true]{color:${COLORS.ok};border-color:#2A2A2A;background:#1A1A1A}
+.body{overflow:auto;padding:4px 10px 10px;flex:1}
+.row{padding:6px 0;border-bottom:1px solid #1A1A1A;overflow-wrap:anywhere}
+.muted{color:#888}
+.empty{color:#888;padding:24px 0;text-align:center}
+`;
+
+const counts = (findings: Finding[]) =>
+	SEVERITIES.map(
+		(s) =>
+			`<span class="n ${s}" title="${s}">${findings.filter((f) => f.severity === s).length}</span>`,
+	).join("");
+
+const empty = (text: string) => `<div class="empty">${esc(text)}</div>`;
+
+const effectsTab = (findings: Finding[]) => {
+	if (!findings.length) return empty("No problems found yet.");
+	return [...findings]
+		.sort(
+			(a, b) =>
+				SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+				b.count - a.count,
+		)
+		.map(
+			(f) =>
+				`<div class="row"><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span> <span class="muted">${esc(f.component)}${f.count > 1 ? ` · ${f.count}×` : ""}</span><div>${esc(f.message)}</div></div>`,
+		)
+		.join("");
+};
+
+const networkTab = (events: ScanEvent[]) => {
+	const rows = events.filter((e) => e.type === "request").slice(-MAX_ROWS);
+	if (!rows.length) return empty("No requests yet.");
+	return rows
+		.reverse()
+		.map(
+			(r) =>
+				`<div class="row">${esc(r.method)} ${esc(r.url)} <span class="${r.error || (r.status ?? 0) >= 400 ? "error" : "muted"}">${esc(r.error ?? r.status ?? "…")}</span> <span class="muted">${r.duration === null ? "" : `${Math.round(r.duration)}ms`}${r.component ? ` · ${esc(r.component)}` : ""}</span></div>`,
+		)
+		.join("");
+};
+
+const timelineTab = (events: ScanEvent[]) => {
+	const rows = events.slice(-MAX_ROWS);
+	if (!rows.length) return empty("Nothing recorded yet.");
+	return rows
+		.reverse()
+		.map(
+			(e) =>
+				`<div class="row"><span class="muted">${(e.at / 1000).toFixed(2)}s</span> ${
+					e.type === "effect"
+						? `${esc(e.component)} effect #${e.index + 1} <span class="muted">${esc(e.changed.join(", ") || e.reason)}</span>`
+						: `${esc(e.method)} ${esc(e.url)}`
+				}</div>`,
+		)
+		.join("");
+};
+
+/**
+ * Shadow-DOM toolbar: a pill with finding counts that expands to a panel.
+ * Draggable, remembers position, Alt+Shift+E toggles. Self-disables on error.
+ */
+export const createToolbar = (store: Store) => {
+	const host = document.createElement("div");
+	host.setAttribute("data-effect-scan", "toolbar");
+	const shadow = host.attachShadow({ mode: "open" });
+	shadow.innerHTML = `<style>${CSS}</style>
+<div class="es">
+	<button class="pill" data-drag aria-label="Open effect-scan"><span class="dot"></span><span class="counts"></span></button>
+	<div class="panel" role="dialog" aria-label="effect-scan" hidden>
+		<div class="head" data-drag><b>effect-scan</b><span class="counts"></span>
+			<button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
+		</div>
+		<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t[0]?.toUpperCase()}${t.slice(1)}</button>`).join("")}</div>
+		<div class="body"></div>
+	</div>
+</div>`;
+	document.documentElement.append(host);
+	const $ = <T extends Element>(sel: string) => shadow.querySelector(sel) as T;
+	const box = $<HTMLElement>(".es");
+	const pill = $<HTMLElement>(".pill");
+	const panel = $<HTMLElement>(".panel");
+	const body = $<HTMLElement>(".body");
+
+	const state = load();
+	let tab: Tab = "effects";
+	let raf = 0;
+	let dead = false;
+
+	const place = () => {
+		const r = box.getBoundingClientRect();
+		const x = Math.min(
+			Math.max(0, state.x ?? innerWidth - r.width - 16),
+			Math.max(0, innerWidth - r.width),
+		);
+		const y = Math.min(
+			Math.max(0, state.y ?? innerHeight - r.height - 16),
+			Math.max(0, innerHeight - r.height),
+		);
+		box.style.left = `${x}px`;
+		box.style.top = `${y}px`;
+	};
+
+	const render = () => {
+		raf = 0;
+		guard(() => {
+			const findings = store.getFindings();
+			const html = counts(findings);
+			for (const el of shadow.querySelectorAll(".counts")) el.innerHTML = html;
+			const paused = store.isPaused();
+			box.classList.toggle("paused", paused);
+			$<HTMLElement>("[data-act=pause]").textContent = paused
+				? "Resume"
+				: "Pause";
+			pill.hidden = !!state.open;
+			panel.hidden = !state.open;
+			for (const b of shadow.querySelectorAll("[data-tab]"))
+				b.setAttribute(
+					"aria-selected",
+					String(b.getAttribute("data-tab") === tab),
+				);
+			if (state.open)
+				body.innerHTML =
+					tab === "effects"
+						? effectsTab(findings)
+						: tab === "network"
+							? networkTab(store.getEvents())
+							: timelineTab(store.getEvents());
+			place();
+		});
+	};
+	const schedule = () => {
+		if (!raf && !dead) raf = requestAnimationFrame(render);
+	};
+
+	const setOpen = (open: boolean) => {
+		state.open = open;
+		save(state);
+		render();
+	};
+
+	let drag: { dx: number; dy: number; sx: number; sy: number } | null = null;
+	let dragged = false;
+	const onMove = (e: PointerEvent) =>
+		guard(() => {
+			if (!drag) return;
+			if (!dragged && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4)
+				return;
+			dragged = true;
+			state.x = e.clientX - drag.dx;
+			state.y = e.clientY - drag.dy;
+			place();
+		});
+	const onUp = () => {
+		removeEventListener("pointermove", onMove);
+		if (dragged) save(state);
+		drag = null;
+	};
+	shadow.addEventListener("pointerdown", (e) =>
+		guard(() => {
+			const ev = e as PointerEvent;
+			const t = ev.target as Element;
+			if (!t.closest("[data-drag]") || t.closest("button:not([data-drag])"))
+				return;
+			const r = box.getBoundingClientRect();
+			drag = {
+				dx: ev.clientX - r.left,
+				dy: ev.clientY - r.top,
+				sx: ev.clientX,
+				sy: ev.clientY,
+			};
+			dragged = false;
+			addEventListener("pointermove", onMove);
+			addEventListener("pointerup", onUp, { once: true });
+		}),
+	);
+
+	shadow.addEventListener("click", (e) =>
+		guard(() => {
+			const t = (e.target as Element).closest("button");
+			if (!t) return;
+			if (dragged) {
+				dragged = false;
+				return;
+			}
+			const act = t.getAttribute("data-act");
+			const next = t.getAttribute("data-tab") as Tab | null;
+			if (t === pill) setOpen(true);
+			else if (act === "close") setOpen(false);
+			else if (act === "pause") store.setPaused(!store.isPaused());
+			else if (act === "clear") store.clear();
+			else if (next) {
+				tab = next;
+				render();
+			}
+		}),
+	);
+
+	const onKey = (e: KeyboardEvent) => {
+		if (e.altKey && e.shiftKey && e.code === "KeyE") {
+			e.preventDefault();
+			guard(() => setOpen(!state.open));
+		}
+	};
+	addEventListener("keydown", onKey);
+	addEventListener("resize", schedule);
+	const unsubscribe = store.subscribe(schedule);
+
+	const destroy = () => {
+		dead = true;
+		if (raf) cancelAnimationFrame(raf);
+		unsubscribe();
+		removeEventListener("keydown", onKey);
+		removeEventListener("resize", schedule);
+		removeEventListener("pointermove", onMove);
+		host.remove();
+	};
+	function guard(fn: () => void) {
+		try {
+			fn();
+		} catch {
+			destroy();
+		}
+	}
+
+	render();
+	return {
+		destroy,
+		setOpen,
+		get root() {
+			return shadow;
+		},
+	};
+};
+export type Toolbar = ReturnType<typeof createToolbar>;

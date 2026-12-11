@@ -3,7 +3,8 @@
 	"compilerOptions": {
 		"types": ["vite/client", "node"],
 		"paths": {
-			"effect-scan": ["../../packages/effect-scan/src/index.ts"]
+			"effect-scan": ["../../packages/effect-scan/src/index.ts"],
+			"effect-scan/auto": ["../../packages/effect-scan/src/auto.ts"]
 		}
 	},
 	"include": ["src", "vite.config.ts", "api.ts"]

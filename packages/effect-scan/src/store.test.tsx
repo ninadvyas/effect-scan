@@ -63,12 +63,17 @@ test("store dedupes findings and caps the event buffer", () => {
 		});
 	store.addFinding({ rule: "E1", component: "A", message: "x" });
 	const f = store.addFinding({ rule: "E1", component: "A", message: "y" });
-	expect(f.count).toBe(2);
-	expect(f.message).toBe("y");
+	expect(f?.count).toBe(2);
+	expect(f?.message).toBe("y");
 	const report = store.getReport();
 	expect(report.events).toHaveLength(2);
 	expect(report.summary.effects).toBe(3);
 	expect(report.summary.warning).toBe(1);
+	store.setPaused(true);
+	expect(store.addFinding({ rule: "E3", component: "B", message: "z" })).toBe(
+		null,
+	);
+	expect(store.getFindings()).toHaveLength(1);
 });
 
 test("engine reports E1, E3, E5 and E8 through getReport()", async () => {

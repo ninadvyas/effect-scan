@@ -164,7 +164,7 @@ export const createOverlay = (store: Store) => {
 
 	return {
 		pulse(event: EffectEvent, fiber: Fiber) {
-			if (dead) return;
+			if (dead || store.isPaused()) return;
 			const q = queued.get(event.fiberId);
 			if (q) q.events.push(event);
 			else queued.set(event.fiberId, { fiber, events: [event] });
