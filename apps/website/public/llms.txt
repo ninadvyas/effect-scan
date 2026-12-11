@@ -1,0 +1,35 @@
+# effect-scan
+
+> Dev tool for React 18/19: shows why every effect ran (which dependency changed, by name) and which component fired each network request, and flags effect and network problems with a fix for each. Development builds only; it turns itself off on production React.
+
+## Install
+
+- `npx effect-scan init`: detects Next.js (app/pages router), React Router 7, TanStack Start, Vite, CRA/webpack or plain HTML and adds a dev-only snippet that loads effect-scan before React.
+- Script tag (first thing in `<head>`, dev only): `<script src="//unpkg.com/effect-scan/dist/auto.global.js" crossorigin="anonymous"></script>`
+- Import (first line of the entry file, dev only): `import "effect-scan/auto";`
+- In the page: Alt+Shift+E toggles the panel. `window.__EFFECT_SCAN__` has `getReport()` (JSON), `getMarkdown()`, `clear()`.
+
+## CLI
+
+- `npx effect-scan report <url> [--steps steps.json] [--wait ms] [--out dir] [--headed]`: opens the page in Chromium via Playwright (`npm i -D playwright`), injects effect-scan, runs the steps, writes `effect-scan-report.md` and `effect-scan-report.json`. Steps: JSON array of `{"goto"}`, `{"click"}`, `{"fill","value"}`, `{"press","selector"?}`, `{"wait": ms | selector}`.
+- `npx effect-scan ci <url> [--fail-on error|warning|info] [--baseline file] [--update-baseline]`: exit 1 on new findings (not in `effect-scan-baseline.json`) at or above the threshold; writes `effect-scan-new.md` for PR comments. GitHub Action: `uses: ninadvyas/effect-scan@v1` with `url`, `start`, `fail-on`.
+- `npx effect-scan install [--agent claude|cursor|codex|all]`: writes an agent skill (`.claude/skills/effect-scan/SKILL.md`, `.cursor/rules/effect-scan.mdc`, `AGENTS.md` section).
+
+## Rules
+
+- E1 runs-every-render (warning): effect without a dependency array re-runs on every render.
+- E2 unstable-dep (warning): a dependency has the same content but a new identity each render.
+- E3 effect-loop (error): the effect sets state that changes its own dependencies.
+- E4 cascading-render (info): the effect sets state on every run, adding a render.
+- E5 missing-cleanup (warning): listener, interval or observer added without cleanup.
+- E6 strict-mode-double (info): StrictMode ran a mount effect twice.
+- E7 slow-effect (warning): effect body blocked the main thread.
+- E8 layout-effect-update (info): useLayoutEffect set state, forcing a sync re-render.
+- N1 duplicate-request (warning): the same request fired more than once.
+- N2 waterfall (warning): requests ran one after another instead of in parallel.
+- N3 n-plus-one (warning): many requests to the same route.
+- N4 effect-driven-refetch (warning): a noisy effect keeps refetching.
+- N5 race (warning): the effect re-ran before its request finished.
+- N6 failed-or-slow (warning): request failed or took over 1s.
+- N7 heavy-response (info): large response.
+- N8 after-unmount (info): response arrived after the component unmounted.
