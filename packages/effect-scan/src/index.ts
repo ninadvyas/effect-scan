@@ -36,3 +36,21 @@ export {
 	isSameContent,
 	type UnstableDep,
 } from "./rules";
+export { type EffectScanApi, type StartOptions, start, stop } from "./start";
+export {
+	createEngine,
+	createStore,
+	type EffectEvent,
+	type Engine,
+	type EngineOptions,
+	type Finding,
+	type FindingInput,
+	type Report,
+	type RequestEvent,
+	RULES,
+	type RuleId,
+	type ScanEvent,
+	type Severity,
+	type Store,
+	toMarkdown,
+} from "./store";
