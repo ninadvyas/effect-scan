@@ -59,6 +59,7 @@ export {
 	type EngineOptions,
 	type Finding,
 	type FindingInput,
+	findingMarkdown,
 	type Report,
 	type RequestEvent,
 	RULES,
