@@ -188,6 +188,7 @@ export const createStore = (bufferSize = 2000) => {
 	let effects = 0;
 	let requests = 0;
 	let queued = false;
+	let paused = false;
 	const notify = () => {
 		if (queued) return;
 		queued = true;
@@ -202,6 +203,7 @@ export const createStore = (bufferSize = 2000) => {
 	};
 	const store = {
 		push(event: ScanEvent) {
+			if (paused) return;
 			if (event.type === "effect") effects++;
 			else requests++;
 			events.push(event);
@@ -213,7 +215,9 @@ export const createStore = (bufferSize = 2000) => {
 		touch() {
 			notify();
 		},
-		addFinding(input: FindingInput) {
+		/** Paused stores drop new events and findings. */
+		addFinding(input: FindingInput): Finding | null {
+			if (paused) return null;
 			const rule = RULES[input.rule];
 			const id = `${input.rule}:${input.key ?? input.component}`;
 			const t = now();
@@ -268,6 +272,11 @@ export const createStore = (bufferSize = 2000) => {
 				listeners.delete(listener);
 			};
 		},
+		isPaused: () => paused,
+		setPaused(value: boolean) {
+			paused = value;
+			notify();
+		},
 		clear() {
 			events.length = 0;
 			findings.clear();
@@ -316,7 +325,7 @@ export const createEngine = ({
 }: EngineOptions = {}) => {
 	const add = (input: FindingInput) => {
 		const finding = store.addFinding(input);
-		if (log && finding.count === 1)
+		if (log && finding?.count === 1)
 			console.warn(
 				`[effect-scan] ${finding.rule} ${finding.name}: ${finding.message}\n  fix: ${finding.fix}`,
 			);

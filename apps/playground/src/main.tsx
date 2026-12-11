@@ -1,10 +1,8 @@
-// effect-scan (and bippy) must load before react-dom.
-import { start } from "effect-scan";
+// Must load before react-dom: starts effect-scan with the overlay and toolbar.
+import "effect-scan/auto";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-
-start({ ui: true, log: true });
 
 const root = document.getElementById("root");
 if (root) {

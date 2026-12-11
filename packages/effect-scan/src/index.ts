@@ -61,3 +61,4 @@ export {
 	type Store,
 	toMarkdown,
 } from "./store";
+export { createToolbar, type Toolbar } from "./toolbar";
