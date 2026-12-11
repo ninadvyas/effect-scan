@@ -17,7 +17,8 @@ export const apiReady = () => {
 	});
 	return ready;
 };
-export const api = (path: string, ms: number) =>
-	fetch(`/demo-api/${path}${path.includes("?") ? "&" : "?"}ms=${ms}`).then(
-		(r) => r.json(),
-	);
+export const api = (path: string) =>
+	fetch(`/demo-api/${path}`).then((r) => r.json());
+
+// Register before any component mounts, so no effect owns the listener.
+apiReady();

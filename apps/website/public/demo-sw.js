@@ -1,11 +1,15 @@
-// Fake API for the live demos: /demo-api/<name>?ms=<delay> answers with JSON after a delay.
+// Fake API for the live demos: /demo-api/<name> answers with JSON after a realistic delay.
+const DELAY = { me: 220, folder: 260, tree: 300 };
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
 	const url = new URL(e.request.url);
 	if (!url.pathname.startsWith("/demo-api/")) return;
-	const ms = Math.min(Number(url.searchParams.get("ms")) || 200, 3000);
-	const body = JSON.stringify({ path: url.pathname, id: url.searchParams.get("id") });
+	const ms = DELAY[url.pathname.split("/")[2]] ?? 200;
+	const body = JSON.stringify({
+		path: url.pathname,
+		id: url.searchParams.get("id"),
+	});
 	e.respondWith(
 		new Promise((resolve) =>
 			setTimeout(

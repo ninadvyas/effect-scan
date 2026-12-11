@@ -28,6 +28,13 @@
 - [x] 3.3 rules N1 duplicate, N3 n-plus-one, N6 failed/slow, N7 heavy
 - [x] 3.4 rules N2 waterfall, N4 effect-driven-refetch, N5 race, N8 after-unmount
 
+## Phase 8 — Website + launch
+- [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page
+- [ ] 8.2 docs
+- [ ] 8.3 README
+- [ ] 8.4 npm publish 1.0
+- [ ] 8.5 make repo public
+
 ## Extra
 - [x] Landing page (apps/website, #9), live at https://effect-scan.makerhouse.in (Vercel `effect-scan`, prebuilt deploy: redeploy by hand after website changes)
 

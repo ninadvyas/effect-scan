@@ -1,10 +1,7 @@
-import { type ReactNode, useState } from "react";
-import { LoopDemo, NetworkDemo, UnstableDemo } from "./demos";
+import { useState } from "react";
+import { Copy, Footer, GITHUB, Nav, Window } from "./chrome";
+import { CleanupDemo, LoopDemo, NetworkDemo, UnstableDemo } from "./demos";
 import { RULES } from "./rules";
-
-export const GITHUB = "https://github.com/ninadvyas/effect-scan";
-export const X = "https://x.com/makerhouse_";
-export const EMAIL = "effectscan@makerhouse.in";
 
 const INSTALL: { tab: string; code: string; note: string }[] = [
 	{
@@ -51,30 +48,6 @@ import "effect-scan/auto";`,
 	},
 ];
 
-export function Copy({
-	text,
-	label = "copy",
-}: {
-	text: string;
-	label?: string;
-}) {
-	const [done, setDone] = useState(false);
-	return (
-		<button
-			type="button"
-			className="copy"
-			onClick={() => {
-				navigator.clipboard?.writeText(text).then(() => {
-					setDone(true);
-					setTimeout(() => setDone(false), 1200);
-				});
-			}}
-		>
-			{done ? "copied" : label}
-		</button>
-	);
-}
-
 function Install() {
 	const [i, setI] = useState(0);
 	const item = INSTALL[i] ?? INSTALL[0];
@@ -100,98 +73,6 @@ function Install() {
 			</div>
 			<p className="install-note">{item.note}</p>
 		</div>
-	);
-}
-
-export function Window({
-	url,
-	children,
-}: {
-	url: string;
-	children: ReactNode;
-}) {
-	return (
-		<div className="window">
-			<div className="chrome">
-				<i />
-				<i />
-				<i />
-				<span>{url}</span>
-			</div>
-			{children}
-		</div>
-	);
-}
-
-export function Nav() {
-	return (
-		<header className="nav">
-			<a className="brand" href="/">
-				<span className="mark" aria-hidden /> effect-scan
-			</a>
-			<nav>
-				<a href="/docs/">Docs</a>
-				<a href={GITHUB}>GitHub</a>
-				<a href={X}>X</a>
-			</nav>
-		</header>
-	);
-}
-
-export function Footer() {
-	return (
-		<footer>
-			<div className="wrap">
-				<div className="foot">
-					<div>
-						<a className="brand" href="/">
-							<span className="mark" aria-hidden /> effect-scan
-						</a>
-						<p>See why every React effect runs, and what it fetched.</p>
-					</div>
-					<div>
-						<h4>Project</h4>
-						<ul>
-							<li>
-								<a href="/docs/">Docs</a>
-							</li>
-							<li>
-								<a href="/docs/#rules">Rules</a>
-							</li>
-							<li>
-								<a href={GITHUB}>GitHub</a>
-							</li>
-							<li>
-								<a href="https://www.npmjs.com/package/effect-scan">npm</a>
-							</li>
-						</ul>
-					</div>
-					<div>
-						<h4>Contact</h4>
-						<ul>
-							<li>
-								<a href={`mailto:${EMAIL}`}>{EMAIL}</a>
-							</li>
-							<li>
-								<a href={X}>X @makerhouse_</a>
-							</li>
-							<li>
-								<a href="https://makerhouse.in">makerhouse.in</a>
-							</li>
-						</ul>
-					</div>
-				</div>
-				<div className="legal">
-					<span>
-						Made by <a href="https://makerhouse.in">Maker House</a>
-					</span>
-					<span>MIT license · © 2026</span>
-				</div>
-			</div>
-			<div className="giant" aria-hidden>
-				effect-scan
-			</div>
-		</footer>
 	);
 }
 
@@ -327,9 +208,23 @@ export function App() {
 						<p>
 							The network tab can't tell you which component fired a request.
 							effect-scan can, and it flags duplicates, waterfalls and races.
+							These are real requests to a slow demo API, traced as they happen.
 						</p>
 						<Window url="localhost:3000/feed">
 							<NetworkDemo />
+						</Window>
+					</section>
+
+					<section>
+						<p className="eyebrow">Leaks</p>
+						<h2>Listeners that outlive their component</h2>
+						<p>
+							An effect that adds a listener, interval or observer and returns
+							no cleanup leaks one more every time the component mounts.
+							effect-scan names the effect and what it left behind.
+						</p>
+						<Window url="localhost:3000/product">
+							<CleanupDemo />
 						</Window>
 					</section>
 

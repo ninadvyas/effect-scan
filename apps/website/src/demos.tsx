@@ -120,8 +120,8 @@ export function LoopDemo() {
 const mePromise: { p: Promise<unknown> | null } = { p: null };
 const useMe = (shared: boolean) =>
 	useEffect(() => {
-		if (!shared) api("me", 220);
-		else mePromise.p ??= api("me", 220);
+		if (!shared) api("me");
+		else mePromise.p ??= api("me");
 	}, [shared]);
 
 function Avatar({ fixed }: { fixed: boolean }) {
@@ -138,14 +138,14 @@ named(Greeting, "Greeting");
 function Folder({ depth }: { depth: number }) {
 	const [open, setOpen] = useState(false);
 	useEffect(() => {
-		api(`folder?id=${depth}`, 260).then(() => setOpen(true));
+		api(`folder?id=${depth}`).then(() => setOpen(true));
 	}, [depth]);
 	return open && depth < 3 ? <Folder depth={depth + 1} /> : null;
 }
 named(Folder, "Folder");
 function Tree() {
 	useEffect(() => {
-		api("tree?depth=3", 300);
+		api("tree?depth=3");
 	}, []);
 	return null;
 }
@@ -189,7 +189,7 @@ function Timeline({ since }: { since: number }) {
 			{reqs.map((r) => (
 				<div className="tl-row" key={r.id}>
 					<div className="tl-label">
-						<code>{r.url.replace(/[?&]ms=\d+/, "")}</code>
+						<code>{r.url}</code>
 						<span className="muted"> from {r.component}</span>
 					</div>
 					<div className="tl-track">
