@@ -98,6 +98,20 @@ export const getEffectHookSources = (fiber: Fiber): (HookSource | null)[] => {
 
 export type ReadSource = (fileName: string) => Promise<string | null>;
 
+/**
+ * Source-map paths are often relative to the bundle (`cases.tsx`). Resolve them
+ * against the bundle URL to a project-relative path (`src/cases.tsx`), which is
+ * what dev servers' open-in-editor endpoints expect.
+ */
+export const projectPath = (file: string, bundleUrl: string) => {
+	if (/^[a-z][\w+.-]*:|^\//i.test(file)) return file;
+	try {
+		return new URL(file, bundleUrl).pathname.slice(1);
+	} catch {
+		return file;
+	}
+};
+
 /** Browser default: map the bundled location back to the original file and read it. */
 const resolveInBrowser = async (src: HookSource) => {
 	if (!src.fileName || !src.lineNumber || !src.columnNumber) return null;
@@ -114,21 +128,28 @@ const resolveInBrowser = async (src: HookSource) => {
 		? getSourceContentFromSourceMap(map, frame.fileName)
 		: await fetch(src.fileName).then((r) => (r.ok ? r.text() : null));
 	return text
-		? { text, line: frame.lineNumber, column: frame.columnNumber }
+		? {
+				text,
+				file: projectPath(frame.fileName, src.fileName),
+				line: frame.lineNumber,
+				column: frame.columnNumber,
+			}
 		: null;
 };
 
-const cache = new WeakMap<object, Promise<(string[] | null)[]>>();
+interface EffectInfo {
+	names: string[] | null;
+	/** Original `file:line:column` of the effect call. */
+	location: string | null;
+}
 
-/**
- * Dependency names for each effect of `fiber`, indexed like `getEffects(fiber)`.
- * Cached per component type. Pass `readSource` when locations already point at
- * original files (tests, Node).
- */
-export const getDepNames = (
+const cache = new WeakMap<object, Promise<EffectInfo[]>>();
+const done = new WeakMap<object, EffectInfo[]>();
+
+const analyze = (
 	fiber: Fiber,
 	readSource?: ReadSource,
-): Promise<(string[] | null)[]> => {
+): Promise<EffectInfo[]> => {
 	const key = fiber.type as object;
 	const hit = key && cache.get(key);
 	if (hit) return hit;
@@ -140,26 +161,57 @@ export const getDepNames = (
 			return [];
 		}
 		return Promise.all(
-			sources.map(async (src) => {
+			sources.map(async (src): Promise<EffectInfo> => {
 				try {
 					if (!src?.fileName || !src.lineNumber || !src.columnNumber)
-						return null;
+						return { names: null, location: null };
 					if (readSource) {
 						const text = await readSource(src.fileName);
-						return text
-							? parseDepNames(text, src.lineNumber, src.columnNumber)
-							: null;
+						return {
+							names: text
+								? parseDepNames(text, src.lineNumber, src.columnNumber)
+								: null,
+							location: `${src.fileName}:${src.lineNumber}:${src.columnNumber}`,
+						};
 					}
 					const resolved = await resolveInBrowser(src);
 					return resolved
-						? parseDepNames(resolved.text, resolved.line, resolved.column)
-						: null;
+						? {
+								names: parseDepNames(
+									resolved.text,
+									resolved.line,
+									resolved.column,
+								),
+								location: `${resolved.file}:${resolved.line}:${resolved.column}`,
+							}
+						: { names: null, location: null };
 				} catch {
-					return null;
+					return { names: null, location: null };
 				}
 			}),
 		);
 	})();
-	if (key) cache.set(key, result);
+	if (key) {
+		cache.set(key, result);
+		result.then((list) => done.set(key, list));
+	}
 	return result;
 };
+
+/**
+ * Dependency names for each effect of `fiber`, indexed like `getEffects(fiber)`.
+ * Cached per component type. Pass `readSource` when locations already point at
+ * original files (tests, Node).
+ */
+export const getDepNames = (
+	fiber: Fiber,
+	readSource?: ReadSource,
+): Promise<(string[] | null)[]> =>
+	analyze(fiber, readSource).then((list) => list.map((i) => i.names));
+
+/**
+ * Original `file:line:column` of an effect call, if its component's dependency
+ * names were already read. Never starts a lookup.
+ */
+export const peekEffectLocation = (fiber: Fiber, index: number) =>
+	done.get(fiber.type as object)?.[index]?.location ?? undefined;
