@@ -119,8 +119,6 @@ let current: EffectRun | null = null;
 export const getCurrentEffect = () => current;
 
 type Root = { pendingLanes?: number };
-const lanesOf = (fiber: Fiber) =>
-	(fiber.lanes ?? 0) | (fiber.alternate?.lanes ?? 0);
 
 /** Wraps a passive effect's body so we can time it and see what it does. */
 const trackPassive = (
@@ -133,7 +131,8 @@ const trackPassive = (
 	const create = effect.create;
 	effect.create = () => {
 		const prev = current;
-		const lanesBefore = (root.pendingLanes ?? 0) | lanesOf(run.fiber);
+		// React clears a root's finished lanes after each commit, so new bits here = an update scheduled by this effect.
+		const lanesBefore = root.pendingLanes ?? 0;
 		current = run;
 		const start = performance.now();
 		let destroy: unknown;
@@ -142,7 +141,7 @@ const trackPassive = (
 		} finally {
 			const duration = performance.now() - start;
 			current = prev;
-			const lanesAfter = (root.pendingLanes ?? 0) | lanesOf(run.fiber);
+			const lanesAfter = root.pendingLanes ?? 0;
 			try {
 				onExecute({
 					run,

@@ -39,6 +39,13 @@ function Cascade() {
 	}, [v]);
 	return null;
 }
+function Steps() {
+	const [v, setV] = useState(0);
+	useEffect(() => {
+		if (v < 3) setV(v + 1);
+	}, [v]);
+	return null;
+}
 function Slow() {
 	useEffect(() => {
 		const end = performance.now() + 25;
@@ -78,6 +85,16 @@ test("effect that sets state is flagged as a cascade", async () => {
 	const flags = byName("Cascade").map((e) => e.setState);
 	expect(flags[0]).toBe(true);
 	expect(flags.at(-1)).toBe(false);
+});
+
+test("every run that sets state is flagged, not only the first", async () => {
+	await render(<Steps />);
+	expect(byName("Steps").map((e) => e.setState)).toEqual([
+		true,
+		true,
+		true,
+		false,
+	]);
 });
 
 test("slow effect reports its duration", async () => {
