@@ -29,3 +29,10 @@ export {
 	effectKey,
 	type LoopOptions,
 } from "./loops";
+export {
+	createDepRules,
+	type DepFinding,
+	type DepRuleOptions,
+	isSameContent,
+	type UnstableDep,
+} from "./rules";
