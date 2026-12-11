@@ -125,11 +125,13 @@ const trackPassive = (
 	run: EffectRun,
 	root: Root,
 	onExecute: (e: EffectExecution) => void,
+	shouldRun?: (run: EffectRun) => boolean,
 ) => {
 	const effect = effectOf.get(run);
 	if (!effect || typeof effect.create !== "function") return;
 	const create = effect.create;
 	effect.create = () => {
+		if (shouldRun && !shouldRun(run)) return undefined;
 		const prev = current;
 		// React clears a root's finished lanes after each commit, so new bits here = an update scheduled by this effect.
 		const lanesBefore = root.pendingLanes ?? 0;
@@ -158,16 +160,16 @@ const trackPassive = (
 export interface ScanHandlers {
 	onRun?: (run: EffectRun) => void;
 	onExecute?: (execution: EffectExecution) => void;
+	/** Return false to skip an effect's body this time (used by the loop breaker). */
+	shouldRun?: (run: EffectRun) => boolean;
 }
 
 /** Reports every effect React is about to run, and what each one did. Returns a stop function. */
 export const scanEffects = (
 	handlers: ScanHandlers | ((run: EffectRun) => void),
 ) => {
-	const { onRun, onExecute } =
-		typeof handlers === "function"
-			? { onRun: handlers, onExecute: undefined }
-			: handlers;
+	const { onRun, onExecute, shouldRun }: ScanHandlers =
+		typeof handlers === "function" ? { onRun: handlers } : handlers;
 	// Layout effects already ran when React tells us about the commit. A layout effect that
 	// sets state forces another commit in the same task, so we watch for that instead.
 	let layoutRuns: EffectRun[] | null = null;
@@ -196,7 +198,7 @@ export const scanEffects = (
 					onRun?.(run);
 					if (!onExecute) continue;
 					if (run.kind === "passive")
-						trackPassive(run, root as Root, onExecute);
+						trackPassive(run, root as Root, onExecute, shouldRun);
 					else {
 						if (!layoutRuns) {
 							layoutRuns = [];

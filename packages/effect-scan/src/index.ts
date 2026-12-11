@@ -17,3 +17,9 @@ export {
 	type ScanHandlers,
 	scanEffects,
 } from "./effects";
+export {
+	createLoopDetector,
+	type EffectLoop,
+	effectKey,
+	type LoopOptions,
+} from "./loops";
