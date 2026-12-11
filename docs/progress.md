@@ -55,7 +55,7 @@
 
 ## Phase 5 — Agents + CI
 - [x] 5.1 `effect-scan report <url>`: Playwright, injected before page scripts, steps file, markdown + JSON
-- [ ] 5.2 `effect-scan ci`: baseline, thresholds, exit codes
+- [x] 5.2 `effect-scan ci`: baseline (`effect-scan-baseline.json`), `--fail-on`, `--update-baseline`, exit 1 only on new findings, `effect-scan-new.md` for PR comments
 - [ ] 5.3 GitHub Action
 - [ ] 5.4 `effect-scan install` + llms.txt
 - [ ] 5.5 WebMCP tools + `effect-scan mcp`

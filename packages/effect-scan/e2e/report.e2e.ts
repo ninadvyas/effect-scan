@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Report } from "../src/store";
 import { copyFixture, dist, env, freePort, run, waitForUrl } from "./helpers";
 
@@ -61,4 +61,39 @@ it("rejects a bad steps file before opening a browser", () => {
 	expect(r.status).toBe(1);
 	expect(r.stderr).toContain("Step 1");
 	rmSync(out, { recursive: true, force: true });
+});
+
+describe("ci", () => {
+	const out = mkdtempSync(join(tmpdir(), "effect-scan-ci-"));
+	afterAll(() => rmSync(out, { recursive: true, force: true }));
+	const opts = ["--wait", "300"];
+
+	it("fails on new findings, passes once they are in the baseline", () => {
+		let r = cli(["ci", url, ...opts], out);
+		expect(r.status, r.stderr).toBe(1);
+		expect(r.stdout).toContain("No effect-scan-baseline.json yet");
+		expect(readFileSync(join(out, "effect-scan-new.md"), "utf8")).toContain(
+			"## E1 runs-every-render — Ticker",
+		);
+
+		r = cli(["ci", url, ...opts, "--fail-on", "error"], out);
+		expect(r.status, r.stdout).toBe(0);
+
+		r = cli(["ci", url, ...opts, "--update-baseline"], out);
+		expect(r.status, r.stderr).toBe(0);
+		const baseline = JSON.parse(
+			readFileSync(join(out, "effect-scan-baseline.json"), "utf8"),
+		);
+		expect(baseline.findings).toContain("E1:Ticker#0");
+
+		r = cli(["ci", url, ...opts], out);
+		expect(r.status, r.stdout).toBe(0);
+		expect(r.stdout).toContain("0 new");
+	});
+
+	it("rejects an unknown --fail-on", () => {
+		const r = cli(["ci", url, "--fail-on", "loud"], out);
+		expect(r.status).toBe(1);
+		expect(r.stderr).toContain("--fail-on");
+	});
 });
