@@ -30,6 +30,11 @@
 - [x] 3.5 Network tab: requests with attribution + findings, failed/flagged/search filters, effect ↔ request links, inspect filters it
 - [x] 3.6 Timeline tab: effects (dots) + requests (bars, red when flagged) per component lane, last 10s or since Clear
 
+## Phase 6 — Library adapters
+- [x] 6.1 TanStack Query: `trackQueryClient(queryClient)` from `effect-scan/tanstack-query` labels requests with query key + cause (mount, focus, reconnect, invalidate, refetch, interval, prefetch) and the component; N9 refetch-storm rule
+- [ ] 6.2 SWR
+- [ ] 6.3 axios / ky labelling
+
 ## Phase 8 — Website + launch
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page
 - [ ] 8.2 docs

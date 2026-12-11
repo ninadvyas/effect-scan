@@ -22,7 +22,8 @@ export type RuleId =
 	| "N5"
 	| "N6"
 	| "N7"
-	| "N8";
+	| "N8"
+	| "N9";
 export type Severity = "error" | "warning" | "info";
 
 export const RULES: Record<
@@ -109,6 +110,11 @@ export const RULES: Record<
 		severity: "info",
 		fix: "The response arrived after the component unmounted. Abort it in the effect cleanup.",
 	},
+	N9: {
+		name: "refetch-storm",
+		severity: "warning",
+		fix: "The same query refetched many times in a few seconds. Find what keeps triggering it (invalidation in an effect, focus, a short interval) and raise staleTime or remove the trigger.",
+	},
 };
 
 export interface Finding {
@@ -166,8 +172,8 @@ export interface RequestEvent {
 	size: number | null;
 	component: string | null;
 	fiberId: number | null;
-	/** How the request was attributed: inside an effect body, during a user event, or from the stack. */
-	via: "effect" | "event" | "stack" | null;
+	/** How the request was attributed: inside an effect body, during a user event, a data library query, or from the stack. */
+	via: "effect" | "event" | "query" | "stack" | null;
 	effect: number | null;
 	/** User event behind the request (`click`, `submit`, ...), when `via` is "event". */
 	event?: string;
@@ -175,6 +181,10 @@ export interface RequestEvent {
 	initiator?: string;
 	/** Data library on the stack: axios, ky, swr, @tanstack/... */
 	library?: string;
+	/** Query / SWR key that made the request (needs an adapter). */
+	query?: string;
+	/** Why the library fetched: mount, focus, reconnect, invalidate, interval, refetch, ... */
+	cause?: string;
 }
 export type ScanEvent = EffectEvent | RequestEvent;
 

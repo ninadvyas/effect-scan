@@ -216,6 +216,7 @@ export const findingsFor = (r: RequestEvent, findings: Finding[]) => {
 	return findings.filter((f) => {
 		if (f.rule[0] !== "N") return false;
 		const ev = f.evidence;
+		if (typeof ev.query === "string") return ev.query === r.query;
 		if (Array.isArray(ev.requests)) return ev.requests.includes(line);
 		if (ev.method !== r.method) return false;
 		if (typeof ev.route === "string") return ev.route === routeOf(r.url);
@@ -229,11 +230,17 @@ const size = (n: number) =>
 	n < 1024 ? `${n}B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)}KB`;
 const source = (r: RequestEvent) => {
 	const c = r.component ? esc(r.component) : "";
+	const q =
+		r.query === undefined
+			? ""
+			: ` · query ${esc(r.query)}${r.cause ? ` (${esc(r.cause)})` : ""}`;
 	if (r.via === "effect" && r.effect !== null)
-		return `<button class="link" data-goto="${c}" title="Show this effect">${c} · useEffect #${r.effect + 1}</button>`;
+		return `<button class="link" data-goto="${c}" title="Show this effect">${c} · useEffect #${r.effect + 1}</button>${q}`;
 	if (r.via === "event")
-		return `${esc(r.event)} in <button class="link" data-goto="${c}" title="Show this component">${c}</button>`;
-	return r.initiator ? esc(r.initiator) : "unknown source";
+		return `${esc(r.event)} in <button class="link" data-goto="${c}" title="Show this component">${c}</button>${q}`;
+	if (r.via === "query")
+		return `<button class="link" data-goto="${c}" title="Show this component">${c}</button>${q}`;
+	return `${r.initiator ? esc(r.initiator) : "unknown source"}${q}`;
 };
 
 /** Requests, newest first, each with who fired it and the findings that mention it. */
