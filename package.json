@@ -5,6 +5,7 @@
 	"scripts": {
 		"build": "pnpm -r build",
 		"test": "pnpm -r test",
+		"e2e": "pnpm --filter effect-scan test:e2e",
 		"typecheck": "pnpm -r typecheck",
 		"lint": "biome check .",
 		"format": "biome check --write .",

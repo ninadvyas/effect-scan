@@ -6,3 +6,6 @@ playwright-report
 test-results
 *.log
 .turbo
+.tmp-*
+.next
+next-env.d.ts
