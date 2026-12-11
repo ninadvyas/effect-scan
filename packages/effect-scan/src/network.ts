@@ -1,3 +1,10 @@
+import {
+	getDisplayName,
+	getFiberFromHostInstance,
+	getFiberId,
+	isCompositeFiber,
+} from "bippy";
+import { type EffectRun, getCurrentEffect } from "./effects";
 import type { RequestEvent, Store } from "./store";
 
 /** One request seen by the fetch / XHR patch. Internal fields never reach the store. */
@@ -17,6 +24,18 @@ export interface TracedRequest {
 	/** Short hash of the body: "" when there is none, null when it can't be read (FormData, streams). */
 	bodyHash: string | null;
 	signal: AbortSignal | null;
+	/** The effect whose body made the request (sync only). */
+	run: EffectRun | null;
+	component: string | null;
+	fiberId: number | null;
+	via: RequestEvent["via"];
+	effect: number | null;
+	/** User event that led to the request (`click`, `submit`, ...). */
+	event?: string;
+	/** First app frame of the call stack, `file:line`. */
+	initiator?: string;
+	/** Data library on the stack: axios, ky, swr, @tanstack/... */
+	library?: string;
 }
 
 type Phase = "start" | "end" | "size";
@@ -59,6 +78,90 @@ const parseUrl = (raw: string) => {
 	}
 };
 
+// Chrome `at fn (url:1:2)` / `at url:1:2`, Firefox and Safari `fn@url:1:2`.
+const FRAME = /(?:^|[\s(@])((?:[a-z][\w+.-]*:\/\/|\/)[^\s()]+):(\d+):\d+\)?$/;
+const frameOf = (line: string) => {
+	const m = FRAME.exec(line.trim());
+	return m ? { file: (m[1] as string).replace(/\?.*$/, ""), line: m[2] } : null;
+};
+// Our own file (the bundle in dist, network.ts in source), so its frames can be skipped.
+const selfFile = (() => {
+	for (const line of (new Error().stack ?? "").split("\n").slice(1)) {
+		const f = frameOf(line);
+		if (f) return f.file;
+	}
+	return null;
+})();
+const LIBRARY =
+	/node_modules\/(?:\.vite\/deps\/)?(axios|ky|swr|@tanstack[/_][\w-]+)(?=[/.])/;
+const fromStack = () => {
+	let initiator: string | undefined;
+	let library: string | undefined;
+	for (const line of (new Error().stack ?? "").split("\n").slice(1)) {
+		const f = frameOf(line);
+		if (!f || f.file === selfFile) continue;
+		const lib = LIBRARY.exec(f.file)?.[1];
+		if (lib && !library) library = lib.replace("@tanstack_", "@tanstack/");
+		if (f.file.includes("/node_modules/")) continue;
+		const path = f.file.replace(/^[a-z][\w+.-]*:\/\/[^/]*/, "");
+		initiator = `${path}:${f.line}`;
+		break;
+	}
+	return { initiator, library };
+};
+
+type Owner = { component: string; fiberId: number; event: string };
+let currentEvent: Owner | null = null;
+const EVENTS = ["click", "submit", "input", "change", "keydown", "pointerup"];
+const onUserEvent = (e: Event) => {
+	try {
+		let fiber = getFiberFromHostInstance(e.target);
+		while (fiber && !isCompositeFiber(fiber)) fiber = fiber.return;
+		const owner = fiber
+			? {
+					component: getDisplayName(fiber.type) ?? "Anonymous",
+					fiberId: getFiberId(fiber),
+					event: e.type,
+				}
+			: null;
+		currentEvent = owner;
+		// ponytail: holds until the next macrotask, so requests after an `await` in the handler fall back to the stack.
+		setTimeout(() => {
+			if (currentEvent === owner) currentEvent = null;
+		}, 0);
+	} catch {}
+};
+
+const attribute = () => {
+	const { initiator, library } = fromStack();
+	const run = getCurrentEffect();
+	const base = { run, initiator, library };
+	if (run)
+		return {
+			...base,
+			via: "effect" as const,
+			component: run.component,
+			fiberId: getFiberId(run.fiber),
+			effect: run.index,
+		};
+	if (currentEvent)
+		return {
+			...base,
+			via: "event" as const,
+			component: currentEvent.component,
+			fiberId: currentEvent.fiberId,
+			effect: null,
+			event: currentEvent.event,
+		};
+	return {
+		...base,
+		via: initiator ? ("stack" as const) : null,
+		component: null,
+		fiberId: null,
+		effect: null,
+	};
+};
+
 const sinks = new Set<Sink>();
 const emit = (req: TracedRequest, phase: Phase) => {
 	for (const sink of sinks) {
@@ -89,6 +192,7 @@ const begin = (
 		size: null,
 		bodyHash,
 		signal,
+		...attribute(),
 	};
 	unsized.push(req);
 	if (unsized.length > 200) unsized.shift();
@@ -238,9 +342,20 @@ const install = () => {
 		} catch {}
 	}
 
+	if (typeof document !== "undefined" && listen) {
+		try {
+			for (const type of EVENTS) listen.call(document, type, onUserEvent, true);
+			undo.push(() => {
+				for (const type of EVENTS)
+					document.removeEventListener(type, onUserEvent, true);
+			});
+		} catch {}
+	}
+
 	restore = () => {
 		for (const u of undo.reverse()) u();
 		unsized.length = 0;
+		currentEvent = null;
 	};
 };
 
@@ -269,11 +384,14 @@ export const createNetworkTracer = ({ store }: { store: Store }) => {
 				status: null,
 				duration: null,
 				size: null,
-				component: null,
-				fiberId: null,
-				via: null,
-				effect: null,
+				component: req.component,
+				fiberId: req.fiberId,
+				via: req.via,
+				effect: req.effect,
 			};
+			if (req.event) event.event = req.event;
+			if (req.initiator) event.initiator = req.initiator;
+			if (req.library) event.library = req.library;
 			events.set(req, event);
 			store.push(event);
 			return;
