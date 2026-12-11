@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createStore, type EffectEvent, type Store } from "./store";
-import { createToolbar, effectsTab, esc, type Toolbar } from "./toolbar";
+import {
+	createStore,
+	type EffectEvent,
+	type RequestEvent,
+	type Store,
+} from "./store";
+import {
+	createToolbar,
+	effectsTab,
+	esc,
+	findingsFor,
+	networkTab,
+	type Toolbar,
+} from "./toolbar";
 
 let store: Store;
 let bar: Toolbar;
@@ -214,7 +226,7 @@ test("filter inputs re-render the effects list and keep focus", () => {
 		[...bar.root.querySelectorAll(".comp b")].map((b) => b.textContent),
 	).toEqual(["Feed"]);
 	expect(bar.root.activeElement).toBe(input);
-	click("[data-tab=network]");
+	click("[data-tab=timeline]");
 	expect(q(".tools").hidden).toBe(true);
 });
 
@@ -268,4 +280,135 @@ test("blocked clipboard falls back and reports failure in the toast", async () =
 	await new Promise((r) => setTimeout(r, 0));
 	expect(q(".toast").textContent).toBe("Copy failed: clipboard blocked");
 	Reflect.deleteProperty(navigator, "clipboard");
+});
+
+const request = (over: Partial<RequestEvent> = {}): RequestEvent => ({
+	type: "request",
+	at: 0,
+	id: 1,
+	method: "GET",
+	url: "/api/users/1",
+	status: 200,
+	duration: 40,
+	size: 2048,
+	component: "List",
+	fiberId: 1,
+	via: "effect",
+	effect: 0,
+	...over,
+});
+
+test("findingsFor matches network findings by url, route and chain", () => {
+	const s = createStore();
+	s.addFinding({
+		rule: "N1",
+		key: "a",
+		component: "List",
+		message: "dup",
+		evidence: { method: "GET", url: "/api/users/1" },
+	});
+	s.addFinding({
+		rule: "N3",
+		key: "b",
+		component: "List",
+		message: "n+1",
+		evidence: { method: "GET", url: "/api/users/9", route: "/api/users/:id" },
+	});
+	s.addFinding({
+		rule: "N2",
+		key: "c",
+		component: "List",
+		message: "chain",
+		evidence: { requests: ["GET /api/users/1", "GET /api/teams"] },
+	});
+	s.addFinding({ rule: "E1", component: "List", message: "every render" });
+	const rules = (r: RequestEvent) =>
+		findingsFor(r, s.getFindings()).map((f) => f.rule);
+	expect(rules(request())).toEqual(["N1", "N3", "N2"]);
+	expect(rules(request({ url: "/api/users/2" }))).toEqual(["N3"]);
+	expect(rules(request({ method: "POST" }))).toEqual([]);
+});
+
+test("network tab lists requests with source, size, library and filters", () => {
+	const s = createStore();
+	s.push(request({ library: "axios" }));
+	s.push(
+		request({
+			id: 2,
+			url: "/api/save",
+			method: "POST",
+			status: 500,
+			component: "Form",
+			via: "event",
+			event: "submit",
+			effect: null,
+		}),
+	);
+	s.push(
+		request({
+			id: 3,
+			url: "/api/ping",
+			component: null,
+			via: "stack",
+			effect: null,
+			initiator: "/src/ping.ts:4",
+			status: null,
+			duration: null,
+			size: null,
+		}),
+	);
+	s.addFinding({
+		rule: "N6",
+		key: "x",
+		component: "Form",
+		message: "failed",
+		evidence: { method: "POST", url: "/api/save" },
+	});
+	const html = (filter = {}) => {
+		const el = document.createElement("div");
+		el.innerHTML = networkTab(s.getEvents(), s.getFindings(), {
+			severity: "",
+			query: "",
+			...filter,
+		});
+		return el;
+	};
+	const rows = [...html().querySelectorAll(".row")].map((r) => r.textContent);
+	expect(rows[0]).toContain("GET /api/ping …from /src/ping.ts:4");
+	expect(rows[1]).toContain("POST /api/save 500");
+	expect(rows[1]).toContain("from submit in Form");
+	expect(rows[1]).toContain("N6 failed-or-slow");
+	expect(rows[2]).toContain("GET /api/users/1 200 40ms · 2.0KB · axios");
+	expect(rows[2]).toContain("from List · useEffect #1");
+	const count = (filter: object) =>
+		html(filter).querySelectorAll(".row").length;
+	expect(count({ failed: true })).toBe(1);
+	expect(count({ flagged: true })).toBe(1);
+	expect(count({ query: "ping" })).toBe(1);
+	expect(count({ component: "List", effect: 0 })).toBe(1);
+	expect(count({ component: "List", effect: 1 })).toBe(0);
+	expect(html({ query: "zzz" }).textContent).toContain("Nothing matches");
+});
+
+test("effect slot links to its requests and a request links back to its effect", async () => {
+	store.push(effect());
+	store.push(request());
+	store.push(request({ id: 2 }));
+	store.push(request({ id: 3, component: "Other" }));
+	click(".pill");
+	expect(q("[data-slot]").textContent).toBe("2 requests");
+	click("[data-slot]");
+	expect(q("[data-tab=network]").getAttribute("aria-selected")).toBe("true");
+	expect(bar.root.querySelectorAll(".row")).toHaveLength(2);
+	expect(q("[data-act=unpin]").textContent).toBe("× List #1");
+	click("[data-act=failed]");
+	expect(q("[data-act=failed]").getAttribute("aria-pressed")).toBe("true");
+	expect(bar.root.querySelectorAll(".row")).toHaveLength(0);
+	click("[data-act=failed]");
+	click("[data-goto]");
+	expect(q("[data-tab=effects]").getAttribute("aria-selected")).toBe("true");
+	expect(q(".comp b").textContent).toBe("List");
+	click("[data-act=unpin]");
+	click("[data-tab=network]");
+	expect(bar.root.querySelectorAll(".row")).toHaveLength(3);
 });
