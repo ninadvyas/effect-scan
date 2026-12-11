@@ -9,7 +9,8 @@ import { getDepNames } from "./dep-names";
 import { createEngine, type EffectEvent, type Engine } from "./store";
 
 // React 18 has no `react/compiler-runtime` (apps there use the react-compiler-runtime polyfill).
-const runtime = await import("react/compiler-runtime").catch(() => null);
+const id = "react/compiler-runtime"; // not a literal, so the bundler doesn't resolve it up front
+const runtime = await import(/* @vite-ignore */ id).catch(() => null);
 const c = (runtime as { c?: (size: number) => unknown[] } | null)?.c;
 const SENTINEL = Symbol.for("react.memo_cache_sentinel");
 
