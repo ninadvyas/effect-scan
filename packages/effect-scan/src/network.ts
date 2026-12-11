@@ -5,7 +5,8 @@ import {
 	isCompositeFiber,
 } from "bippy";
 import { type EffectRun, getCurrentEffect } from "./effects";
-import type { RequestEvent, Store } from "./store";
+import { createNetworkRules } from "./network-rules";
+import type { FindingInput, RequestEvent, Store } from "./store";
 
 /** One request seen by the fetch / XHR patch. Internal fields never reach the store. */
 export interface TracedRequest {
@@ -371,9 +372,20 @@ export const traceRequests = (sink: Sink) => {
 };
 
 /** Feeds every request into the store as a RequestEvent, updated in place when it finishes. */
-export const createNetworkTracer = ({ store }: { store: Store }) => {
+export const createNetworkTracer = ({
+	store,
+	add = (f) => store.addFinding(f),
+}: {
+	store: Store;
+	/** Where N-rule findings go. Default: straight into the store. */
+	add?: (finding: FindingInput) => void;
+}) => {
 	const events = new WeakMap<TracedRequest, RequestEvent>();
+	const rules = createNetworkRules(add);
 	const stop = traceRequests((req, phase) => {
+		try {
+			rules(req, phase);
+		} catch {}
 		if (phase === "start") {
 			const event: RequestEvent = {
 				type: "request",
