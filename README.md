@@ -64,3 +64,13 @@ npx effect-scan install            # or --agent claude|cursor|codex
 ```
 
 Writes a Claude Code skill, a Cursor rule and an `AGENTS.md` section that tell the agent how to run `effect-scan report`, read the markdown and what each rule means. Safe to re-run. The website also serves `/llms.txt`.
+
+## Live tools for agents (MCP)
+
+```json
+{ "mcpServers": { "effect-scan": { "command": "npx", "args": ["effect-scan", "mcp", "http://localhost:3000"] } } }
+```
+
+`effect-scan mcp [url] [--headed]` is a stdio MCP server. It opens the page in Chromium (Playwright) with effect-scan injected and gives the agent `open_page`, `get_report` (markdown or JSON), `get_findings` (optionally by severity), `run_steps` and `clear`. The browser starts on the first tool call.
+
+In browsers that support WebMCP (`navigator.modelContext`), the page itself also registers `effect_scan_get_report`, `effect_scan_get_findings` and `effect_scan_clear` while effect-scan runs.

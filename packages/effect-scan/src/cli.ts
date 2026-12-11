@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { ci, isSeverity } from "./cli/ci";
 import { init } from "./cli/init";
 import { AGENTS, type Agent, install } from "./cli/install";
+import { mcp } from "./cli/mcp";
 import { report } from "./cli/report";
 
 const HELP = `effect-scan: see why React effects run and which component fired each request
@@ -19,6 +20,9 @@ Usage
   effect-scan install [--agent claude|cursor|codex|all]
       Teach coding agents to use effect-scan: .claude/skills/effect-scan/SKILL.md,
       .cursor/rules/effect-scan.mdc and a section in AGENTS.md (default: all).
+  effect-scan mcp [url] [--headed]
+      MCP server on stdio with browser tools: open_page, get_report, get_findings,
+      run_steps, clear. Add to an agent as: { "command": "npx", "args": ["effect-scan", "mcp"] }
 
 Options
   --dry-run      print the changes instead of writing them
@@ -88,6 +92,8 @@ const main = async (argv: string[]): Promise<number> => {
 			throw new Error("--agent takes claude, cursor, codex or all.");
 		return install(process.cwd(), agent === "all" ? AGENTS : [agent as Agent]);
 	}
+	if (command === "mcp")
+		return mcp(process.cwd(), { url, headed: values.headed });
 	console.error(`Unknown command: ${command}\n\n${HELP}`);
 	return 1;
 };
