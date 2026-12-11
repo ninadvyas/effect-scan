@@ -27,6 +27,8 @@
 - [x] 3.2 attribution: current effect → current event → stack fallback
 - [x] 3.3 rules N1 duplicate, N3 n-plus-one, N6 failed/slow, N7 heavy
 - [x] 3.4 rules N2 waterfall, N4 effect-driven-refetch, N5 race, N8 after-unmount
+- [x] 3.5 Network tab: requests with attribution + findings, failed/flagged/search filters, effect ↔ request links, inspect filters it
+- [ ] 3.6 Timeline tab
 
 ## Phase 8 — Website + launch
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page

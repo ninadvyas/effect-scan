@@ -4,12 +4,14 @@ import {
 	getFiberFromHostInstance,
 	isCompositeFiber,
 } from "bippy";
+import { routeOf } from "./network-rules";
 import { COLORS, hostElements } from "./overlay";
 import {
 	type EffectEvent,
 	type EffectSlot,
 	type Finding,
 	findingMarkdown,
+	type RequestEvent,
 	type ScanEvent,
 	type Severity,
 	type Store,
@@ -81,6 +83,8 @@ button[aria-pressed=true]{color:#0A0A0A;background:${COLORS.ok};border-color:${C
 .slot{margin:4px 0 0 8px}
 a{color:${COLORS.ok}}
 .muted{color:#888}
+button.link{background:none;border:0;padding:0;color:${COLORS.ok};text-decoration:underline;text-underline-offset:2px}
+.flagged{border-left:2px solid ${COLORS.warning};padding-left:8px}
 .empty{color:#888;padding:24px 0;text-align:center}
 `;
 
@@ -97,6 +101,12 @@ export interface EffectsFilter {
 	query: string;
 	/** Exact component name, set by inspect mode. */
 	component?: string;
+	/** Effect index within `component` (Network tab only). */
+	effect?: number;
+	/** Network tab: only failed requests. */
+	failed?: boolean;
+	/** Network tab: only requests a finding mentions. */
+	flagged?: boolean;
 }
 
 const MAX_GROUPS = 100;
@@ -113,13 +123,16 @@ const why = (e: EffectEvent) =>
 const findingRow = (f: Finding) =>
 	`<div class="finding"><button class="copy" data-copy="${esc(f.id)}" title="Copy this finding as markdown">Copy</button><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span>${f.count > 1 ? ` <span class="muted">${f.count}×</span>` : ""}<div>${esc(f.message)}</div><div class="muted">Fix: ${esc(f.fix)}</div></div>`;
 
-const slotRow = (s: EffectSlot) => {
+const slotRow = (s: EffectSlot, requests = 0) => {
 	const e = s.last;
+	const reqs = requests
+		? ` <button class="link" data-slot="${esc(s.component)}" data-effect="${s.index}" title="Show the requests this effect fired">${requests} request${requests === 1 ? "" : "s"}</button>`
+		: "";
 	const ms = e.duration === null ? "" : ` · ${e.duration.toFixed(1)}ms`;
 	const src = e.source
 		? ` <a href="#" data-open="${esc(e.source)}" title="Open ${esc(e.source)} in editor">${esc(shortPath(e.source))}</a>`
 		: "";
-	return `<div class="slot"><span>#${s.index + 1} ${s.kind === "layout" ? "useLayoutEffect" : "useEffect"}</span> <span class="muted">${s.runs} run${s.runs === 1 ? "" : "s"} · ${esc(why(e))}${ms}</span>${src}</div>`;
+	return `<div class="slot"><span>#${s.index + 1} ${s.kind === "layout" ? "useLayoutEffect" : "useEffect"}</span> <span class="muted">${s.runs} run${s.runs === 1 ? "" : "s"} · ${esc(why(e))}${ms}</span>${reqs}${src}</div>`;
 };
 
 /** Effects grouped by component: findings first, then each effect slot. */
@@ -127,7 +140,14 @@ export const effectsTab = (
 	findings: Finding[],
 	slots: EffectSlot[],
 	{ severity, query, component }: EffectsFilter,
+	events: ScanEvent[] = [],
 ) => {
+	const fired = new Map<string, number>();
+	for (const e of events)
+		if (e.type === "request" && e.via === "effect" && e.effect !== null) {
+			const k = `${e.component}#${e.effect}`;
+			fired.set(k, (fired.get(k) ?? 0) + 1);
+		}
 	const q = query.trim().toLowerCase();
 	const groups = new Map<
 		string,
@@ -176,21 +196,74 @@ export const effectsTab = (
 					.map(findingRow)
 					.join("")}${g.slots
 					.sort((a, b) => a.index - b.index)
-					.map(slotRow)
+					.map((s) => slotRow(s, fired.get(`${s.component}#${s.index}`)))
 					.join("")}</section>`,
 		)
 		.join("");
 };
 
-const networkTab = (events: ScanEvent[]) => {
-	const rows = events.filter((e) => e.type === "request").slice(-MAX_ROWS);
-	if (!rows.length) return empty("No requests yet.");
-	return rows
-		.reverse()
-		.map(
+/** Network findings whose evidence names this request (same method + url, route or chain). */
+export const findingsFor = (r: RequestEvent, findings: Finding[]) => {
+	const line = `${r.method} ${r.url}`;
+	return findings.filter((f) => {
+		if (f.rule[0] !== "N") return false;
+		const ev = f.evidence;
+		if (Array.isArray(ev.requests)) return ev.requests.includes(line);
+		if (ev.method !== r.method) return false;
+		if (typeof ev.route === "string") return ev.route === routeOf(r.url);
+		return ev.url === r.url;
+	});
+};
+
+const failed = (r: RequestEvent) =>
+	(!!r.error && r.error !== "aborted") || (r.status ?? 0) >= 400;
+const size = (n: number) =>
+	n < 1024 ? `${n}B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)}KB`;
+const source = (r: RequestEvent) => {
+	const c = r.component ? esc(r.component) : "";
+	if (r.via === "effect" && r.effect !== null)
+		return `<button class="link" data-goto="${c}" title="Show this effect">${c} · useEffect #${r.effect + 1}</button>`;
+	if (r.via === "event")
+		return `${esc(r.event)} in <button class="link" data-goto="${c}" title="Show this component">${c}</button>`;
+	return r.initiator ? esc(r.initiator) : "unknown source";
+};
+
+/** Requests, newest first, each with who fired it and the findings that mention it. */
+export const networkTab = (
+	events: ScanEvent[],
+	findings: Finding[],
+	{ query, component, effect, failed: onlyFailed, flagged }: EffectsFilter,
+) => {
+	const all = events.filter((e): e is RequestEvent => e.type === "request");
+	if (!all.length) return empty("No requests yet.");
+	const q = query.trim().toLowerCase();
+	const rows = all
+		.filter(
 			(r) =>
-				`<div class="row">${esc(r.method)} ${esc(r.url)} <span class="${r.error || (r.status ?? 0) >= 400 ? "error" : "muted"}">${esc(r.error ?? r.status ?? "…")}</span> <span class="muted">${r.duration === null ? "" : `${Math.round(r.duration)}ms`}${r.component ? ` · ${esc(r.component)}` : ""}</span></div>`,
+				(!component || r.component === component) &&
+				(effect === undefined || (r.via === "effect" && r.effect === effect)) &&
+				(!onlyFailed || failed(r)) &&
+				(!q ||
+					(r.component ?? "").toLowerCase().includes(q) ||
+					r.url.toLowerCase().includes(q)),
 		)
+		.map((r) => ({ r, hits: findingsFor(r, findings) }))
+		.filter((x) => !flagged || x.hits.length)
+		.slice(-MAX_ROWS)
+		.reverse();
+	if (!rows.length) return empty("Nothing matches the filter.");
+	return rows
+		.map(({ r, hits }) => {
+			const status = r.error ?? r.status ?? "…";
+			const meta = [
+				r.duration === null ? "" : `${Math.round(r.duration)}ms`,
+				r.size === null ? "" : size(r.size),
+				r.library ?? "",
+			]
+				.filter(Boolean)
+				.join(" · ");
+			return `<div class="row${hits.length ? " flagged" : ""}"><b>${esc(r.method)}</b> ${esc(r.url)} <span class="${failed(r) ? "error" : "muted"}">${esc(status)}</span>${meta ? ` <span class="muted">${esc(meta)}</span>` : ""}<div class="muted">from ${source(r)}</div>${hits.map(findingRow).join("")}</div>`;
+		})
 		.join("");
 };
 
@@ -252,7 +325,7 @@ export const createToolbar = (store: Store) => {
 			<button data-act="inspect" aria-pressed="false" title="Pick a component (Esc to stop)">Inspect</button><button data-act="copy" title="Copy the report as markdown for an AI agent">Copy for agent</button><button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
 		</div>
 		<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t[0]?.toUpperCase()}${t.slice(1)}</button>`).join("")}</div>
-		<div class="tools"><button class="chip" data-act="unpin" title="Show all components" hidden></button><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"></div>
+		<div class="tools"><button class="chip" data-act="unpin" title="Show all components" hidden></button><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"><button data-act="failed" aria-pressed="false" hidden>Failed</button><button data-act="flagged" aria-pressed="false" hidden>Flagged</button></div>
 		<div class="body"></div>
 	</div>
 </div>
@@ -303,16 +376,26 @@ export const createToolbar = (store: Store) => {
 					"aria-selected",
 					String(b.getAttribute("data-tab") === tab),
 				);
-			$<HTMLElement>(".tools").hidden = tab !== "effects";
+			const net = tab === "network";
+			$<HTMLElement>(".tools").hidden = tab === "timeline";
+			$<HTMLElement>("[data-filter=severity]").hidden = net;
+			$<HTMLInputElement>("[data-filter=query]").placeholder = net
+				? "Filter components or URLs"
+				: "Filter components";
+			for (const key of ["failed", "flagged"] as const) {
+				const b = $<HTMLElement>(`[data-act=${key}]`);
+				b.hidden = !net;
+				b.setAttribute("aria-pressed", String(!!filter[key]));
+			}
 			const chip = $<HTMLElement>("[data-act=unpin]");
 			chip.hidden = !filter.component;
-			chip.textContent = `× ${filter.component ?? ""}`;
+			chip.textContent = `× ${filter.component ?? ""}${net && filter.effect !== undefined ? ` #${filter.effect + 1}` : ""}`;
 			if (state.open)
 				body.innerHTML =
 					tab === "effects"
-						? effectsTab(findings, store.getSlots(), filter)
-						: tab === "network"
-							? networkTab(store.getEvents())
+						? effectsTab(findings, store.getSlots(), filter, store.getEvents())
+						: net
+							? networkTab(store.getEvents(), findings, filter)
 							: timelineTab(store.getEvents());
 			place();
 		});
@@ -395,6 +478,22 @@ export const createToolbar = (store: Store) => {
 			}
 			const t = (e.target as Element).closest("button");
 			if (!t) return;
+			const slot = t.getAttribute("data-slot");
+			const goto = t.getAttribute("data-goto");
+			if (slot !== null) {
+				filter.component = slot;
+				filter.effect = Number(t.getAttribute("data-effect"));
+				tab = "network";
+				render();
+				return;
+			}
+			if (goto !== null) {
+				filter.component = goto || undefined;
+				filter.effect = undefined;
+				tab = "effects";
+				render();
+				return;
+			}
 			if (dragged) {
 				dragged = false;
 				return;
@@ -408,8 +507,12 @@ export const createToolbar = (store: Store) => {
 			else if (act === "copy")
 				copy(toMarkdown(store.getReport()), "Copied report for your agent");
 			else if (act === "inspect") setInspecting(!inspecting);
-			else if (act === "unpin") {
+			else if (act === "failed" || act === "flagged") {
+				filter[act] = !filter[act];
+				render();
+			} else if (act === "unpin") {
 				filter.component = undefined;
+				filter.effect = undefined;
 				render();
 			} else if (next) {
 				tab = next;
@@ -490,7 +593,8 @@ export const createToolbar = (store: Store) => {
 			setInspecting(false);
 			if (!hit) return;
 			filter.component = hit.name;
-			tab = "effects";
+			filter.effect = undefined;
+			if (tab === "timeline") tab = "effects";
 			setOpen(true);
 		});
 	};
