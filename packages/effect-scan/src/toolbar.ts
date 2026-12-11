@@ -5,13 +5,15 @@ import {
 	isCompositeFiber,
 } from "bippy";
 import { COLORS, hostElements } from "./overlay";
-import type {
-	EffectEvent,
-	EffectSlot,
-	Finding,
-	ScanEvent,
-	Severity,
-	Store,
+import {
+	type EffectEvent,
+	type EffectSlot,
+	type Finding,
+	findingMarkdown,
+	type ScanEvent,
+	type Severity,
+	type Store,
+	toMarkdown,
 } from "./store";
 
 const STATE_KEY = "effect-scan:toolbar";
@@ -55,9 +57,10 @@ button:hover{border-color:#B4F34A}
 .counts{display:flex;gap:10px}
 .n::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;background:currentColor;vertical-align:1px}
 .error{color:${COLORS.error}}.warning{color:${COLORS.warning}}.info{color:${COLORS.info}}
-.panel{width:min(460px,calc(100vw - 16px));height:min(520px,calc(100vh - 16px));display:flex;flex-direction:column;background:#0A0A0A;border:1px solid #2A2A2A;border-radius:10px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5)}
-.head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#111;border-bottom:1px solid #222;cursor:grab}
+.panel{width:min(560px,calc(100vw - 16px));height:min(520px,calc(100vh - 16px));display:flex;flex-direction:column;background:#0A0A0A;border:1px solid #2A2A2A;border-radius:10px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;background:#111;border-bottom:1px solid #222;cursor:grab}
 .head b{color:${COLORS.ok};font-weight:600}
+.head>*{white-space:nowrap}
 .head .counts{margin-right:auto}
 .tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid #222;background:#111}
 .tabs button{background:none;border-color:transparent;color:#999}
@@ -69,6 +72,8 @@ button:hover{border-color:#B4F34A}
 .tools input{flex:1;min-width:0}
 .chip{color:${COLORS.ok}}
 button[aria-pressed=true]{color:#0A0A0A;background:${COLORS.ok};border-color:${COLORS.ok}}
+.copy{float:right;padding:0 6px;font-size:11px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;background:#111;border:1px solid ${COLORS.ok};color:${COLORS.ok};border-radius:6px;padding:6px 12px;font:12px "Geist Mono",ui-monospace,monospace;pointer-events:none}
 .hl{position:fixed;z-index:2147483646;pointer-events:none;border:2px solid ${COLORS.ok};background:rgba(180,243,74,.08);border-radius:2px}
 .hl span{position:absolute;left:-2px;bottom:100%;background:${COLORS.ok};color:#0A0A0A;padding:0 4px;font:11px/16px "Geist Mono",ui-monospace,monospace;white-space:nowrap}
 .comp{padding:8px 0;border-bottom:1px solid #1A1A1A;overflow-wrap:anywhere}
@@ -106,7 +111,7 @@ const why = (e: EffectEvent) =>
 			: "no deps, every render";
 
 const findingRow = (f: Finding) =>
-	`<div class="finding"><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span>${f.count > 1 ? ` <span class="muted">${f.count}×</span>` : ""}<div>${esc(f.message)}</div><div class="muted">Fix: ${esc(f.fix)}</div></div>`;
+	`<div class="finding"><button class="copy" data-copy="${esc(f.id)}" title="Copy this finding as markdown">Copy</button><span class="${f.severity}">${esc(f.rule)} ${esc(f.name)}</span>${f.count > 1 ? ` <span class="muted">${f.count}×</span>` : ""}<div>${esc(f.message)}</div><div class="muted">Fix: ${esc(f.fix)}</div></div>`;
 
 const slotRow = (s: EffectSlot) => {
 	const e = s.last;
@@ -205,6 +210,27 @@ const timelineTab = (events: ScanEvent[]) => {
 		.join("");
 };
 
+/** Clipboard API, with a textarea fallback for non-secure origins (LAN IPs). */
+export const writeClipboard = async (text: string) => {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch {
+		const area = document.createElement("textarea");
+		area.value = text;
+		area.style.cssText = "position:fixed;opacity:0";
+		document.body.append(area);
+		area.select();
+		try {
+			return document.execCommand("copy");
+		} catch {
+			return false;
+		} finally {
+			area.remove();
+		}
+	}
+};
+
 /** Asks the dev server to open a file (Vite's `/__open-in-editor`). */
 const openInEditor = (source: string) => {
 	fetch(`/__open-in-editor?file=${encodeURIComponent(source)}`).catch(() => {});
@@ -223,14 +249,15 @@ export const createToolbar = (store: Store) => {
 	<button class="pill" data-drag aria-label="Open effect-scan"><span class="dot"></span><span class="counts"></span></button>
 	<div class="panel" role="dialog" aria-label="effect-scan" hidden>
 		<div class="head" data-drag><b>effect-scan</b><span class="counts"></span>
-			<button data-act="inspect" aria-pressed="false" title="Pick a component (Esc to stop)">Inspect</button><button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
+			<button data-act="inspect" aria-pressed="false" title="Pick a component (Esc to stop)">Inspect</button><button data-act="copy" title="Copy the report as markdown for an AI agent">Copy for agent</button><button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
 		</div>
 		<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t[0]?.toUpperCase()}${t.slice(1)}</button>`).join("")}</div>
 		<div class="tools"><button class="chip" data-act="unpin" title="Show all components" hidden></button><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"></div>
 		<div class="body"></div>
 	</div>
 </div>
-<div class="hl" hidden><span></span></div>`;
+<div class="hl" hidden><span></span></div>
+<div class="toast" role="status" hidden></div>`;
 	document.documentElement.append(host);
 	const $ = <T extends Element>(sel: string) => shadow.querySelector(sel) as T;
 	const box = $<HTMLElement>(".es");
@@ -349,6 +376,18 @@ export const createToolbar = (store: Store) => {
 	shadow.addEventListener("click", (e) =>
 		guard(() => {
 			const link = (e.target as Element).closest("[data-open]");
+			const one = (e.target as Element).closest("[data-copy]");
+			if (one) {
+				const id = one.getAttribute("data-copy");
+				const f = store.getFindings().find((x) => x.id === id);
+				const slot =
+					f &&
+					store
+						.getSlots()
+						.find((x) => x.component === f.component && x.index === f.effect);
+				if (f) copy(findingMarkdown(f, slot?.last.source), "Copied finding");
+				return;
+			}
 			if (link) {
 				e.preventDefault();
 				openInEditor(link.getAttribute("data-open") ?? "");
@@ -366,6 +405,8 @@ export const createToolbar = (store: Store) => {
 			else if (act === "close") setOpen(false);
 			else if (act === "pause") store.setPaused(!store.isPaused());
 			else if (act === "clear") store.clear();
+			else if (act === "copy")
+				copy(toMarkdown(store.getReport()), "Copied report for your agent");
 			else if (act === "inspect") setInspecting(!inspecting);
 			else if (act === "unpin") {
 				filter.component = undefined;
@@ -376,6 +417,23 @@ export const createToolbar = (store: Store) => {
 			}
 		}),
 	);
+
+	const toast = $<HTMLElement>(".toast");
+	let toastTimer: ReturnType<typeof setTimeout> | undefined;
+	const say = (text: string) => {
+		toast.textContent = text;
+		toast.hidden = false;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => {
+			toast.hidden = true;
+		}, 1600);
+	};
+	const copy = (text: string, done: string) => {
+		writeClipboard(text).then(
+			(ok) => say(ok ? done : "Copy failed: clipboard blocked"),
+			() => say("Copy failed: clipboard blocked"),
+		);
+	};
 
 	// Inspect mode: hover highlights the component under the cursor, click pins the panel to it.
 	const hl = $<HTMLElement>(".hl");
@@ -468,6 +526,7 @@ export const createToolbar = (store: Store) => {
 
 	const destroy = () => {
 		dead = true;
+		clearTimeout(toastTimer);
 		if (inspecting) setInspecting(false);
 		if (raf) cancelAnimationFrame(raf);
 		unsubscribe();

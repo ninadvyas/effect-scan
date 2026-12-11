@@ -20,7 +20,7 @@
 - [x] 2.2 toolbar shell, `effect-scan/auto` + `auto.global.js` entry points
 - [x] 2.3 Effects tab: grouped slots, findings + fix, filters, open-in-editor links
 - [x] 2.4 inspect mode: hover highlight, click pins Effects tab to the component, Esc exits
-- [ ] 2.5 Copy for agent
+- [x] 2.5 Copy for agent (report + per finding, with source line)
 
 ## Phase 3 — Network
 - [x] 3.1 fetch + XHR patch, resource timing join, privacy defaults

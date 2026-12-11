@@ -526,15 +526,30 @@ export const toMarkdown = (report: Report) => {
 		"",
 	];
 	if (!findings.length) lines.push("No problems found.");
-	for (const f of findings) {
+	const sources = new Map<string, string>();
+	for (const e of report.events)
+		if (e.type === "effect" && e.source)
+			sources.set(`${e.component}#${e.index}`, e.source);
+	for (const f of findings)
 		lines.push(
-			`## ${f.rule} ${f.name} — ${f.component} (${f.severity}${f.count > 1 ? `, ${f.count}×` : ""})`,
-			"",
-			f.message,
-			"",
-			`Fix: ${f.fix}`,
-			"",
+			findingMarkdown(
+				f,
+				f.effect === undefined
+					? undefined
+					: sources.get(`${f.component}#${f.effect}`),
+			),
 		);
-	}
 	return lines.join("\n");
 };
+
+/** One finding as markdown, with the effect's source location when known. */
+export const findingMarkdown = (f: Finding, source?: string) =>
+	[
+		`## ${f.rule} ${f.name} — ${f.component} (${f.severity}${f.count > 1 ? `, ${f.count}×` : ""})`,
+		"",
+		f.message,
+		"",
+		...(source ? [`Source: ${source}`, ""] : []),
+		`Fix: ${f.fix}`,
+		"",
+	].join("\n");
