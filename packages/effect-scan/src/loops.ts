@@ -30,9 +30,10 @@ export const effectKey = (run: EffectRun) =>
 export const createLoopDetector = ({
 	threshold = 10,
 	windowMs = 1000,
-	breaker = false,
+	breaker: breakerOn = false,
 	onLoop,
 }: LoopOptions = {}) => {
+	let breaker = breakerOn;
 	const streaks = new Map<string, number[]>();
 	const tripped = new Set<string>();
 	return {
@@ -57,6 +58,10 @@ export const createLoopDetector = ({
 		},
 		/** For `scanEffects({ shouldRun })`: false once the breaker stopped this effect. */
 		shouldRun: (run: EffectRun) => !(breaker && tripped.has(effectKey(run))),
+		/** Turn the breaker on or off while running. */
+		setBreaker(on: boolean) {
+			breaker = on;
+		},
 		/** Let a stopped effect run again. */
 		reset(run?: EffectRun) {
 			if (!run) {

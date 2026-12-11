@@ -60,3 +60,15 @@ test("breaker stops the loop", async () => {
 test("a few set-state runs that settle are not a loop", async () => {
 	expect(await run(<Settles />, true)).toHaveLength(0);
 });
+
+test("setBreaker turns the breaker on while running", async () => {
+	const detector = createLoopDetector();
+	stop = scanEffects({
+		onExecute: detector.observe,
+		shouldRun: detector.shouldRun,
+	});
+	detector.setBreaker(true);
+	const root = createRoot(document.createElement("div"));
+	await act(async () => root.render(<Looper />));
+	expect(count).toBeLessThanOrEqual(11);
+});

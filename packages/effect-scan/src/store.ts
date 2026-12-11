@@ -499,6 +499,7 @@ export const createEngine = ({
 	return {
 		store,
 		resetLoops: loops.reset,
+		setBreaker: loops.setBreaker,
 		stop() {
 			stop?.();
 			cleanup.stop();
