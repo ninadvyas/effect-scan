@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { ci, isSeverity } from "./cli/ci";
 import { init } from "./cli/init";
+import { AGENTS, type Agent, install } from "./cli/install";
 import { report } from "./cli/report";
 
 const HELP = `effect-scan: see why React effects run and which component fired each request
@@ -15,6 +16,9 @@ Usage
   effect-scan ci <url> [report options] [--baseline file] [--fail-on level] [--update-baseline]
       Run report, compare finding ids with the baseline, exit 1 on new findings at or
       above --fail-on. Also writes effect-scan-new.md (new findings, for a PR comment).
+  effect-scan install [--agent claude|cursor|codex|all]
+      Teach coding agents to use effect-scan: .claude/skills/effect-scan/SKILL.md,
+      .cursor/rules/effect-scan.mdc and a section in AGENTS.md (default: all).
 
 Options
   --dry-run      print the changes instead of writing them
@@ -44,6 +48,7 @@ const main = async (argv: string[]): Promise<number> => {
 			baseline: { type: "string" },
 			"fail-on": { type: "string" },
 			"update-baseline": { type: "boolean" },
+			agent: { type: "string" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -76,6 +81,12 @@ const main = async (argv: string[]): Promise<number> => {
 			failOn,
 			updateBaseline: values["update-baseline"],
 		});
+	}
+	if (command === "install") {
+		const agent = values.agent ?? "all";
+		if (agent !== "all" && !AGENTS.includes(agent as Agent))
+			throw new Error("--agent takes claude, cursor, codex or all.");
+		return install(process.cwd(), agent === "all" ? AGENTS : [agent as Agent]);
 	}
 	console.error(`Unknown command: ${command}\n\n${HELP}`);
 	return 1;

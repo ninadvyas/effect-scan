@@ -56,3 +56,11 @@ jobs:
 ```
 
 Starts the dev server, runs `effect-scan ci` (installing Playwright's Chromium on the fly), posts one pull request comment with the new findings and updates it on later pushes, and fails the job on new findings at or above `fail-on`. Commit a baseline (`npx effect-scan ci <url> --update-baseline`) so only regressions fail. Other inputs: `working-directory`, `wait`, `comment` (`"false"` to skip the comment), `version`, `cli`, `github-token`.
+
+## Coding agents
+
+```sh
+npx effect-scan install            # or --agent claude|cursor|codex
+```
+
+Writes a Claude Code skill, a Cursor rule and an `AGENTS.md` section that tell the agent how to run `effect-scan report`, read the markdown and what each rule means. Safe to re-run. The website also serves `/llms.txt`.
