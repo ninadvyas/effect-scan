@@ -112,8 +112,20 @@ export const projectPath = (file: string, bundleUrl: string) => {
 	}
 };
 
+let reading = 0;
+/** True while effect-scan fetches source files / source maps to read dependency names. */
+export const isReadingSources = () => reading > 0;
+
 /** Browser default: map the bundled location back to the original file and read it. */
 const resolveInBrowser = async (src: HookSource) => {
+	reading++;
+	try {
+		return await readOriginal(src);
+	} finally {
+		reading--;
+	}
+};
+const readOriginal = async (src: HookSource) => {
 	if (!src.fileName || !src.lineNumber || !src.columnNumber) return null;
 	const [frame] = await symbolicateStack([
 		{
