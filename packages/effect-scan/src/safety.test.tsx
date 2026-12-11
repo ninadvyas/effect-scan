@@ -73,6 +73,123 @@ test("a later start() works again and re-arms the notice", async () => {
 	expect(globalThis.__EFFECT_SCAN__?.getReport().summary.effects).toBe(1);
 });
 
+const frame = () =>
+	act(async () => {
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+	});
+const ui = () => document.querySelectorAll("[data-effect-scan]").length;
+
+test("an overlay error stops effect-scan and removes its UI, the app keeps running", async () => {
+	const getContext = vi
+		.spyOn(HTMLCanvasElement.prototype, "getContext")
+		.mockReturnValue({
+			setTransform() {
+				throw new Error("canvas");
+			},
+		} as never);
+	try {
+		expect(start({ ui: true })).not.toBeNull();
+		expect(ui()).toBe(2);
+		const el = await mount();
+		await frame();
+		await act(async () => bump());
+		expect(el.textContent).toBe("1");
+		expect(notices()).toHaveLength(1);
+		expect(ui()).toBe(0);
+		expect(globalThis.__EFFECT_SCAN__).toBeUndefined();
+	} finally {
+		getContext.mockRestore();
+	}
+});
+
+test("a toolbar error stops effect-scan with one notice", async () => {
+	const engine = start({ ui: true });
+	vi.spyOn(
+		engine?.store as NonNullable<typeof engine>["store"],
+		"getSlots",
+	).mockImplementation(() => {
+		throw new Error("toolbar");
+	});
+	await mount();
+	// Alt+Shift+E opens the panel, which renders the Effects tab.
+	dispatchEvent(
+		new KeyboardEvent("keydown", {
+			altKey: true,
+			shiftKey: true,
+			code: "KeyE",
+		}),
+	);
+	await frame();
+	expect(notices()).toHaveLength(1);
+	expect(ui()).toBe(0);
+	expect(globalThis.__EFFECT_SCAN__).toBeUndefined();
+	localStorage.clear();
+});
+
+test("if the UI can't be created, effect-scan doesn't start half-way", () => {
+	const attach = vi
+		.spyOn(HTMLElement.prototype, "attachShadow")
+		.mockImplementation(() => {
+			throw new Error("no shadow DOM");
+		});
+	try {
+		const fetchBefore = globalThis.fetch;
+		expect(start({ ui: true })).toBeNull();
+		expect(notices()).toHaveLength(1);
+		expect(globalThis.__EFFECT_SCAN__).toBeUndefined();
+		expect(globalThis.fetch).toBe(fetchBefore);
+	} finally {
+		attach.mockRestore();
+	}
+});
+
+test("an error in the network patch never breaks the app's request, and restores the patched globals", async () => {
+	const realFetch = globalThis.fetch;
+	const stub = vi.fn(async () => new Response("ok"));
+	globalThis.fetch = stub as unknown as typeof fetch;
+	const listen = EventTarget.prototype.addEventListener;
+	const interval = globalThis.setInterval;
+	const send = XMLHttpRequest.prototype.send;
+	try {
+		expect(start()).not.toBeNull();
+		expect(globalThis.fetch).not.toBe(stub);
+		// A URL object whose toString throws: reading it is effect-scan's job, not the app's.
+		const bad = {
+			toString() {
+				throw new Error("url");
+			},
+		};
+		const res = await fetch(bad as unknown as string);
+		expect(await res.text()).toBe("ok");
+		expect(stub).toHaveBeenCalledWith(bad);
+		expect(notices()).toHaveLength(1);
+		expect(globalThis.__EFFECT_SCAN__).toBeUndefined();
+		expect(globalThis.fetch).toBe(stub);
+		expect(EventTarget.prototype.addEventListener).toBe(listen);
+		expect(globalThis.setInterval).toBe(interval);
+		expect(XMLHttpRequest.prototype.send).toBe(send);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});
+
+test("failing to read dependency names falls back to positions, silently", async () => {
+	const { getDepNames } = await import("./dep-names");
+	const { getFiber, isCompositeFiber, traverseFiber } = await import("bippy");
+	const el = await mount();
+	const fiber = traverseFiber(
+		getFiber(el.firstChild as Element),
+		(f) => isCompositeFiber(f),
+		true,
+	);
+	await expect(
+		getDepNames(fiber as never, async () => {
+			throw new Error("source");
+		}),
+	).resolves.toEqual([null]);
+	expect(notices()).toHaveLength(0);
+});
+
 // These register fake renderers, so they run last. jsdom's React counts as a dev renderer.
 const hook = () => getRDTHook();
 const devIds = () =>

@@ -1,4 +1,5 @@
 import type { Fiber } from "bippy";
+import { fail } from "./guard";
 import type { EffectEvent, Finding, Severity, Store } from "./store";
 
 export const COLORS: Record<Severity | "ok", string> = {
@@ -65,7 +66,7 @@ interface Pulse {
 
 /**
  * Full-viewport canvas that pulses a component's DOM nodes each time one of its
- * effects runs. Work is batched per animation frame. Self-disables on error.
+ * effects runs. Work is batched per animation frame. An error stops effect-scan (guard.ts).
  */
 export const createOverlay = (store: Store) => {
 	const host = document.createElement("div");
@@ -148,8 +149,9 @@ export const createOverlay = (store: Store) => {
 			if (ctx) draw(ctx, t);
 			else pulses = [];
 			if (pulses.length) schedule();
-		} catch {
+		} catch (e) {
 			destroy();
+			fail(e);
 		}
 	}
 

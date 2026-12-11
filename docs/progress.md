@@ -39,7 +39,7 @@
 - [x] 7.1 overhead benchmark in CI (`pnpm bench`: 1000 rows with a firing effect each update ≈ 8% overhead, budget 15%; bare worst case ≈ 8–15%, budget 25%) + size budget (`pnpm size`: auto.global.js 33KB gzip, limit 60KB); engine hot path optimised (was 47%)
 - [x] 7.2 React Compiler compatibility: tests with compiler-style components (`c()` memo cache): effect detection, no E2 on memoized values, dep-name fallback; no runtime change needed
 - [x] 7.3 real-app check (`docs/real-app-check.md`): playground, bulletproof-react, TodoMVC, Excalidraw; fixed E6 on every StrictMode mount, React-internal effects (uSES / imperative handle), findings from library hooks, E5 on AbortSignal listeners, E8 on children of a layout-effect update
-- [ ] 7.4 error isolation + self-disable
+- [x] 7.4 error isolation: any internal error (engine, store listeners, overlay, toolbar, UI creation, network patch, PerformanceObserver) stops effect-scan, restores patched globals, removes the UI, one console notice, no telemetry; dep-name read failures fall back to `dep #n`
 
 ## Phase 8 — Website + launch
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page

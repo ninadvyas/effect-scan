@@ -81,7 +81,10 @@ const run = ({ ui, production, ...rest }: StartOptions): Engine | null => {
 		try {
 			overlay = createOverlay(store);
 			toolbar = createToolbar(store);
-		} catch {}
+		} catch (e) {
+			fail(e);
+			return null;
+		}
 	}
 	const e = createEngine({
 		...rest,
