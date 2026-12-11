@@ -78,10 +78,30 @@ const run = ({ ui, production, ...rest }: StartOptions): Engine | null => {
 	onInternalError(stop);
 	const store = rest.store ?? createStore(rest.bufferSize);
 	if (ui && typeof document !== "undefined") {
-		try {
+		const mountUi = () => {
 			overlay = createOverlay(store);
 			toolbar = createToolbar(store);
-		} catch {}
+		};
+		// Injected before the page exists (Playwright init scripts): add the UI once it does.
+		if (!document.documentElement)
+			document.addEventListener(
+				"DOMContentLoaded",
+				() => {
+					try {
+						if (engine) mountUi();
+					} catch (e) {
+						fail(e);
+					}
+				},
+				{ once: true },
+			);
+		else
+			try {
+				mountUi();
+			} catch (e) {
+				fail(e);
+				return null;
+			}
 	}
 	const e = createEngine({
 		...rest,

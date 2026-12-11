@@ -425,8 +425,12 @@ const install = () => {
 	if (typeof PO === "function") {
 		try {
 			const observer = new PO((list) => {
-				for (const entry of list.getEntries())
-					joinTiming(entry as PerformanceResourceTiming);
+				try {
+					for (const entry of list.getEntries())
+						joinTiming(entry as PerformanceResourceTiming);
+				} catch (e) {
+					fail(e);
+				}
 			});
 			observer.observe({ type: "resource" });
 			undo.push(() => observer.disconnect());

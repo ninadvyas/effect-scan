@@ -4,6 +4,7 @@ import {
 	getFiberFromHostInstance,
 	isCompositeFiber,
 } from "bippy";
+import { fail } from "./guard";
 import { routeOf } from "./network-rules";
 import { COLORS, colorFor, hostElements } from "./overlay";
 import {
@@ -374,7 +375,7 @@ const openInEditor = (source: string) => {
 
 /**
  * Shadow-DOM toolbar: a pill with finding counts that expands to a panel.
- * Draggable, remembers position, Alt+Shift+E toggles. Self-disables on error.
+ * Draggable, remembers position, Alt+Shift+E toggles. An error stops effect-scan (guard.ts).
  */
 export const createToolbar = (store: Store) => {
 	const host = document.createElement("div");
@@ -706,8 +707,9 @@ export const createToolbar = (store: Store) => {
 	function guard(fn: () => void) {
 		try {
 			fn();
-		} catch {
+		} catch (e) {
 			destroy();
+			fail(e);
 		}
 	}
 
