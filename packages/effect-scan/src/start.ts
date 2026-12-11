@@ -1,12 +1,17 @@
+import { createOverlay, type Overlay } from "./overlay";
 import {
 	createEngine,
+	createStore,
 	type Engine,
 	type EngineOptions,
 	type Report,
 	toMarkdown,
 } from "./store";
 
-export type StartOptions = EngineOptions;
+export interface StartOptions extends EngineOptions {
+	/** Show the in-page overlay. Default false. */
+	ui?: boolean;
+}
 
 export interface EffectScanApi {
 	getReport: () => Report;
@@ -20,11 +25,26 @@ declare global {
 }
 
 let engine: Engine | null = null;
+let overlay: Overlay | null = null;
 
 /** Start scanning (idempotent). Exposes `window.__EFFECT_SCAN__` for agents and the CLI. */
 export const start = (options: StartOptions = {}): Engine => {
 	if (engine) return engine;
-	const e = createEngine(options);
+	const { ui, ...rest } = options;
+	const store = rest.store ?? createStore(rest.bufferSize);
+	if (ui && typeof document !== "undefined") {
+		try {
+			overlay = createOverlay(store);
+		} catch {}
+	}
+	const e = createEngine({
+		...rest,
+		store,
+		onEffect: (event, fiber) => {
+			rest.onEffect?.(event, fiber);
+			overlay?.pulse(event, fiber);
+		},
+	});
 	engine = e;
 	globalThis.__EFFECT_SCAN__ = {
 		getReport: () => e.store.getReport(),
@@ -38,5 +58,7 @@ export const start = (options: StartOptions = {}): Engine => {
 export const stop = () => {
 	engine?.stop();
 	engine = null;
+	overlay?.destroy();
+	overlay = null;
 	globalThis.__EFFECT_SCAN__ = undefined;
 };

@@ -15,6 +15,13 @@
 - [x] 1.6 E1, E2, E6
 - [x] 1.7 store, findings, getReport()
 
+## Phase 2 — Overlay + toolbar
+- [x] 2.1 canvas overlay: pulse on effect fire, severity colours
+- [ ] 2.2 toolbar shell
+- [ ] 2.3 Effects tab
+- [ ] 2.4 inspect mode
+- [ ] 2.5 Copy for agent
+
 ## Extra
 - [x] Landing page (apps/website, #9), live at https://effect-scan.makerhouse.in (Vercel `effect-scan`, prebuilt deploy: redeploy by hand after website changes)
 

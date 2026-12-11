@@ -301,6 +301,8 @@ export interface EngineOptions {
 	slowMs?: number;
 	bufferSize?: number;
 	store?: Store;
+	/** Called after each effect body runs, with the component's fiber. */
+	onEffect?: (event: EffectEvent, fiber: Fiber) => void;
 }
 
 /** Runs every effect rule and feeds the store. */
@@ -310,6 +312,7 @@ export const createEngine = ({
 	slowMs = 16,
 	bufferSize,
 	store = createStore(bufferSize),
+	onEffect,
 }: EngineOptions = {}) => {
 	const add = (input: FindingInput) => {
 		const finding = store.addFinding(input);
@@ -400,6 +403,9 @@ export const createEngine = ({
 				setState: exec.setState,
 			};
 			store.push(event);
+			try {
+				onEffect?.(event, run.fiber);
+			} catch {}
 			if (run.changed.length)
 				names(run.fiber, run.index).then((list) => {
 					if (!list) return;
