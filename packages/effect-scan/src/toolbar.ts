@@ -1,4 +1,10 @@
-import { COLORS } from "./overlay";
+import {
+	type Fiber,
+	getDisplayName,
+	getFiberFromHostInstance,
+	isCompositeFiber,
+} from "bippy";
+import { COLORS, hostElements } from "./overlay";
 import type {
 	EffectEvent,
 	EffectSlot,
@@ -61,6 +67,10 @@ button:hover{border-color:#B4F34A}
 .tools{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid #222}
 .tools input,.tools select{background:#1A1A1A;border:1px solid #2A2A2A;border-radius:6px;padding:2px 6px}
 .tools input{flex:1;min-width:0}
+.chip{color:${COLORS.ok}}
+button[aria-pressed=true]{color:#0A0A0A;background:${COLORS.ok};border-color:${COLORS.ok}}
+.hl{position:fixed;z-index:2147483646;pointer-events:none;border:2px solid ${COLORS.ok};background:rgba(180,243,74,.08);border-radius:2px}
+.hl span{position:absolute;left:-2px;bottom:100%;background:${COLORS.ok};color:#0A0A0A;padding:0 4px;font:11px/16px "Geist Mono",ui-monospace,monospace;white-space:nowrap}
 .comp{padding:8px 0;border-bottom:1px solid #1A1A1A;overflow-wrap:anywhere}
 .finding{margin:6px 0 6px 8px;padding-left:8px;border-left:2px solid #2A2A2A}
 .slot{margin:4px 0 0 8px}
@@ -80,6 +90,8 @@ const empty = (text: string) => `<div class="empty">${esc(text)}</div>`;
 export interface EffectsFilter {
 	severity: Severity | "";
 	query: string;
+	/** Exact component name, set by inspect mode. */
+	component?: string;
 }
 
 const MAX_GROUPS = 100;
@@ -109,7 +121,7 @@ const slotRow = (s: EffectSlot) => {
 export const effectsTab = (
 	findings: Finding[],
 	slots: EffectSlot[],
-	{ severity, query }: EffectsFilter,
+	{ severity, query, component }: EffectsFilter,
 ) => {
 	const q = query.trim().toLowerCase();
 	const groups = new Map<
@@ -130,7 +142,10 @@ export const effectsTab = (
 	for (const s of slots)
 		if (!severity || groups.has(s.component)) group(s.component).slots.push(s);
 	const list = [...groups]
-		.filter(([c]) => !q || c.toLowerCase().includes(q))
+		.filter(
+			([c]) =>
+				(!component || c === component) && (!q || c.toLowerCase().includes(q)),
+		)
 		.map(([c, g]) => ({
 			c,
 			...g,
@@ -208,13 +223,14 @@ export const createToolbar = (store: Store) => {
 	<button class="pill" data-drag aria-label="Open effect-scan"><span class="dot"></span><span class="counts"></span></button>
 	<div class="panel" role="dialog" aria-label="effect-scan" hidden>
 		<div class="head" data-drag><b>effect-scan</b><span class="counts"></span>
-			<button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
+			<button data-act="inspect" aria-pressed="false" title="Pick a component (Esc to stop)">Inspect</button><button data-act="pause">Pause</button><button data-act="clear">Clear</button><button data-act="close" aria-label="Collapse">×</button>
 		</div>
 		<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-tab="${t}">${t[0]?.toUpperCase()}${t.slice(1)}</button>`).join("")}</div>
-		<div class="tools"><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"></div>
+		<div class="tools"><button class="chip" data-act="unpin" title="Show all components" hidden></button><select data-filter="severity" aria-label="Severity"><option value="">All</option>${SEVERITIES.map((s) => `<option value="${s}">${s}</option>`).join("")}</select><input type="search" data-filter="query" placeholder="Filter components" aria-label="Filter components"></div>
 		<div class="body"></div>
 	</div>
-</div>`;
+</div>
+<div class="hl" hidden><span></span></div>`;
 	document.documentElement.append(host);
 	const $ = <T extends Element>(sel: string) => shadow.querySelector(sel) as T;
 	const box = $<HTMLElement>(".es");
@@ -261,6 +277,9 @@ export const createToolbar = (store: Store) => {
 					String(b.getAttribute("data-tab") === tab),
 				);
 			$<HTMLElement>(".tools").hidden = tab !== "effects";
+			const chip = $<HTMLElement>("[data-act=unpin]");
+			chip.hidden = !filter.component;
+			chip.textContent = `× ${filter.component ?? ""}`;
 			if (state.open)
 				body.innerHTML =
 					tab === "effects"
@@ -347,14 +366,97 @@ export const createToolbar = (store: Store) => {
 			else if (act === "close") setOpen(false);
 			else if (act === "pause") store.setPaused(!store.isPaused());
 			else if (act === "clear") store.clear();
-			else if (next) {
+			else if (act === "inspect") setInspecting(!inspecting);
+			else if (act === "unpin") {
+				filter.component = undefined;
+				render();
+			} else if (next) {
 				tab = next;
 				render();
 			}
 		}),
 	);
 
+	// Inspect mode: hover highlights the component under the cursor, click pins the panel to it.
+	const hl = $<HTMLElement>(".hl");
+	let inspecting = false;
+	const pick = (target: EventTarget | null) => {
+		if (!(target instanceof Element) || target.closest("[data-effect-scan]"))
+			return null;
+		const known = new Set([
+			...store.getSlots().map((s) => s.component),
+			...store.getFindings().map((f) => f.component),
+		]);
+		let first: { fiber: Fiber; name: string } | null = null;
+		for (
+			let f: Fiber | null = getFiberFromHostInstance(target);
+			f;
+			f = f.return
+		) {
+			if (!isCompositeFiber(f)) continue;
+			const hit = { fiber: f, name: getDisplayName(f.type) ?? "Anonymous" };
+			// Prefer the nearest component effect-scan has seen, else the nearest one.
+			if (known.has(hit.name)) return hit;
+			first ??= hit;
+		}
+		return first;
+	};
+	const onHover = (e: Event) =>
+		guard(() => {
+			const hit = pick(e.target);
+			const rects = hit
+				? hostElements(hit.fiber).map((el) => el.getBoundingClientRect())
+				: [];
+			hl.hidden = !hit;
+			if (!hit) return;
+			const left = Math.min(...rects.map((r) => r.left), innerWidth);
+			const top = Math.min(...rects.map((r) => r.top), innerHeight);
+			const right = Math.max(...rects.map((r) => r.right), left);
+			const bottom = Math.max(...rects.map((r) => r.bottom), top);
+			Object.assign(hl.style, {
+				left: `${left}px`,
+				top: `${top}px`,
+				width: `${right - left}px`,
+				height: `${bottom - top}px`,
+			});
+			(hl.firstElementChild as HTMLElement).textContent = hit.name;
+		});
+	const onPick = (e: Event) => {
+		const t = e.target as Element | null;
+		if (t?.closest?.("[data-effect-scan]")) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (e.type !== "click") return;
+		guard(() => {
+			const hit = pick(t);
+			setInspecting(false);
+			if (!hit) return;
+			filter.component = hit.name;
+			tab = "effects";
+			setOpen(true);
+		});
+	};
+	const BLOCK = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+	const setInspecting = (on: boolean) => {
+		inspecting = on;
+		$<HTMLElement>("[data-act=inspect]").setAttribute(
+			"aria-pressed",
+			String(on),
+		);
+		hl.hidden = true;
+		document.documentElement.style.cursor = on ? "crosshair" : "";
+		for (const type of ["pointermove", ...BLOCK]) {
+			const fn = type === "pointermove" ? onHover : onPick;
+			if (on) addEventListener(type, fn, true);
+			else removeEventListener(type, fn, true);
+		}
+	};
+
 	const onKey = (e: KeyboardEvent) => {
+		if (inspecting && e.key === "Escape") {
+			e.preventDefault();
+			guard(() => setInspecting(false));
+		}
 		if (e.altKey && e.shiftKey && e.code === "KeyE") {
 			e.preventDefault();
 			guard(() => setOpen(!state.open));
@@ -366,6 +468,7 @@ export const createToolbar = (store: Store) => {
 
 	const destroy = () => {
 		dead = true;
+		if (inspecting) setInspecting(false);
 		if (raf) cancelAnimationFrame(raf);
 		unsubscribe();
 		removeEventListener("keydown", onKey);
