@@ -26,7 +26,7 @@
 - [x] 3.1 fetch + XHR patch, resource timing join, privacy defaults
 - [x] 3.2 attribution: current effect → current event → stack fallback
 - [x] 3.3 rules N1 duplicate, N3 n-plus-one, N6 failed/slow, N7 heavy
-- [ ] 3.4 rules N2 waterfall, N4 effect-driven-refetch, N5 race, N8 after-unmount
+- [x] 3.4 rules N2 waterfall, N4 effect-driven-refetch, N5 race, N8 after-unmount
 
 ## Extra
 - [x] Landing page (apps/website, #9), live at https://effect-scan.makerhouse.in (Vercel `effect-scan`, prebuilt deploy: redeploy by hand after website changes)

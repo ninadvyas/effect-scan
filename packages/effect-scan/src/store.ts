@@ -398,6 +398,7 @@ export const createEngine = ({
 				evidence: { registrations },
 			}),
 	});
+	const net = network ? createNetworkTracer({ store, add }) : null;
 	const setStateRuns = new Map<string, number>();
 	const stop = scanEffects({
 		onRun: (run) => {
@@ -408,6 +409,7 @@ export const createEngine = ({
 			loops.observe(exec);
 			deps.observeExecution(exec);
 			cleanup.observe(exec);
+			if (run.kind === "passive") net?.effectRan(run);
 			const event: EffectEvent = {
 				type: "effect",
 				at: now(),
@@ -458,7 +460,6 @@ export const createEngine = ({
 		},
 		shouldRun: loops.shouldRun,
 	});
-	const net = network ? createNetworkTracer({ store, add }) : null;
 	return {
 		store,
 		resetLoops: loops.reset,
