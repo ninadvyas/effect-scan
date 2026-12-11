@@ -27,3 +27,32 @@ npx effect-scan ci http://localhost:3000 --fail-on warning
 ```
 
 Runs `report`, compares finding ids with `effect-scan-baseline.json` (missing = empty) and exits 1 only on new findings at or above `--fail-on` (`error`, `warning`, `info`). `--update-baseline` records the current findings so only regressions fail. Writes `effect-scan-new.md` with the new findings for a PR comment.
+
+## GitHub Action
+
+```yaml
+# .github/workflows/effect-scan.yml
+name: effect-scan
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: ninadvyas/effect-scan@v1
+        with:
+          url: http://localhost:3000
+          start: npm run dev
+          # steps: effect-scan-steps.json
+          # fail-on: warning   # error | warning | info
+          # baseline: effect-scan-baseline.json
+```
+
+Starts the dev server, runs `effect-scan ci` (installing Playwright's Chromium on the fly), posts one pull request comment with the new findings and updates it on later pushes, and fails the job on new findings at or above `fail-on`. Commit a baseline (`npx effect-scan ci <url> --update-baseline`) so only regressions fail. Other inputs: `working-directory`, `wait`, `comment` (`"false"` to skip the comment), `version`, `cli`, `github-token`.

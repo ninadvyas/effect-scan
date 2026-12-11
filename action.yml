@@ -1,0 +1,104 @@
+name: effect-scan
+description: Scan a React dev server for effect and network problems and comment new findings on the pull request.
+branding:
+  icon: activity
+  color: orange
+
+inputs:
+  url:
+    description: Page to scan, e.g. http://localhost:3000
+    required: true
+  start:
+    description: Command that starts the dev server (run in the background). Leave empty if it is already running.
+    default: ""
+  working-directory:
+    description: Where to run the start command and effect-scan (reports and baseline live here).
+    default: "."
+  steps:
+    description: Path to a steps JSON file (goto / click / fill / press / wait).
+    default: ""
+  wait:
+    description: Milliseconds to let effects and requests settle after the steps.
+    default: "1000"
+  fail-on:
+    description: Fail on new findings at or above this severity (error, warning, info).
+    default: warning
+  baseline:
+    description: Baseline file with known finding ids.
+    default: effect-scan-baseline.json
+  comment:
+    description: Post or update one pull request comment with the new findings.
+    default: "true"
+  version:
+    description: effect-scan version to run with npx.
+    default: latest
+  cli:
+    description: Command to run instead of npx effect-scan (Playwright and Chromium must then be installed already).
+    default: ""
+  github-token:
+    description: Token for the pull request comment (needs pull-requests write).
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Chromium
+      if: inputs.cli == ''
+      shell: bash
+      run: npx --yes playwright install --with-deps --only-shell chromium
+
+    - name: Start the app
+      if: inputs.start != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        START: ${{ inputs.start }}
+        URL: ${{ inputs.url }}
+      run: |
+        nohup bash -c "$START" > "$RUNNER_TEMP/effect-scan-server.log" 2>&1 &
+        for _ in $(seq 1 120); do
+          curl -sf -o /dev/null "$URL" && exit 0
+          sleep 1
+        done
+        echo "::error::$URL did not respond within 120s"
+        cat "$RUNNER_TEMP/effect-scan-server.log"
+        exit 1
+
+    - name: Run effect-scan ci
+      id: scan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        URL: ${{ inputs.url }}
+        STEPS: ${{ inputs.steps }}
+        WAIT: ${{ inputs.wait }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        BASELINE: ${{ inputs.baseline }}
+        VERSION: ${{ inputs.version }}
+        CLI: ${{ inputs.cli }}
+      run: |
+        args=(ci "$URL" --wait "$WAIT" --fail-on "$FAIL_ON" --baseline "$BASELINE")
+        [ -n "$STEPS" ] && args+=(--steps "$STEPS")
+        set +e
+        if [ -n "$CLI" ]; then
+          $CLI "${args[@]}"
+        else
+          npx --yes -p "effect-scan@$VERSION" -p playwright effect-scan "${args[@]}"
+        fi
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/comment.sh" effect-scan-new.md
+
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.code }}
+      run: exit "${CODE:-1}"

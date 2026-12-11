@@ -43,6 +43,9 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -54,3 +57,11 @@ jobs:
       - run: pnpm --filter effect-scan build
       - run: pnpm --filter effect-scan exec playwright install --with-deps --only-shell chromium
       - run: pnpm e2e
+      # The repo's own GitHub Action, on the Vite fixture, using the local build.
+      - uses: ./
+        with:
+          url: http://localhost:5174/
+          start: node node_modules/vite/bin/vite.js --port 5174 --strictPort
+          working-directory: apps/fixtures/vite
+          cli: node ../../../packages/effect-scan/dist/cli.mjs
+          fail-on: error
