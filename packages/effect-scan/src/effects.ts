@@ -28,10 +28,23 @@ export interface EffectRun {
 	nextDeps: readonly unknown[] | null;
 }
 
+const effectOf = new WeakMap<EffectRun, ReactEffect>();
+
 interface ReactEffect {
 	tag: number;
+	create: () => unknown;
 	deps: readonly unknown[] | null;
 	next: ReactEffect;
+}
+
+export interface EffectExecution {
+	run: EffectRun;
+	/** Time spent in the effect body, ms. `null` for layout effects (they run before we can wrap them). */
+	duration: number | null;
+	/** The effect scheduled a state update (passive: cascading render; layout: sync re-render before paint). */
+	setState: boolean;
+	/** The effect returned a cleanup function. `null` when unknown (layout). */
+	returnedCleanup: boolean | null;
 }
 
 /** All effects a function component pushed in its last render, in call order. */
@@ -83,7 +96,7 @@ export const getEffectRuns = (fiber: Fiber, isMount: boolean): EffectRun[] => {
 			: effect.deps === null
 				? "no-deps"
 				: "deps-changed";
-		runs.push({
+		const run: EffectRun = {
 			fiber,
 			component: getDisplayName(fiber.type) ?? "Anonymous",
 			index,
@@ -93,18 +106,106 @@ export const getEffectRuns = (fiber: Fiber, isMount: boolean): EffectRun[] => {
 				reason === "deps-changed" ? changedDeps(prevDeps, effect.deps) : [],
 			prevDeps,
 			nextDeps: effect.deps,
-		});
+		};
+		effectOf.set(run, effect);
+		runs.push(run);
 	});
 	return runs;
 };
 
-/** Calls `onRun` for every effect React is about to run. Returns a stop function. */
-export const scanEffects = (onRun: (run: EffectRun) => void) =>
-	instrument({
+let current: EffectRun | null = null;
+
+/** The effect whose body is running right now, if any. Used to attribute side effects (requests, listeners). */
+export const getCurrentEffect = () => current;
+
+type Root = { pendingLanes?: number };
+
+/** Wraps a passive effect's body so we can time it and see what it does. */
+const trackPassive = (
+	run: EffectRun,
+	root: Root,
+	onExecute: (e: EffectExecution) => void,
+) => {
+	const effect = effectOf.get(run);
+	if (!effect || typeof effect.create !== "function") return;
+	const create = effect.create;
+	effect.create = () => {
+		const prev = current;
+		// React clears a root's finished lanes after each commit, so new bits here = an update scheduled by this effect.
+		const lanesBefore = root.pendingLanes ?? 0;
+		current = run;
+		const start = performance.now();
+		let destroy: unknown;
+		try {
+			destroy = create();
+		} finally {
+			const duration = performance.now() - start;
+			current = prev;
+			const lanesAfter = root.pendingLanes ?? 0;
+			try {
+				onExecute({
+					run,
+					duration,
+					setState: (lanesAfter & ~lanesBefore) !== 0,
+					returnedCleanup: typeof destroy === "function",
+				});
+			} catch {}
+		}
+		return destroy;
+	};
+};
+
+export interface ScanHandlers {
+	onRun?: (run: EffectRun) => void;
+	onExecute?: (execution: EffectExecution) => void;
+}
+
+/** Reports every effect React is about to run, and what each one did. Returns a stop function. */
+export const scanEffects = (
+	handlers: ScanHandlers | ((run: EffectRun) => void),
+) => {
+	const { onRun, onExecute } =
+		typeof handlers === "function"
+			? { onRun: handlers, onExecute: undefined }
+			: handlers;
+	// Layout effects already ran when React tells us about the commit. A layout effect that
+	// sets state forces another commit in the same task, so we watch for that instead.
+	let layoutRuns: EffectRun[] | null = null;
+	const flushLayout = (rerendered: Set<Fiber>) => {
+		const runs = layoutRuns ?? [];
+		layoutRuns = null;
+		for (const run of runs) {
+			const setState =
+				rerendered.has(run.fiber) ||
+				(!!run.fiber.alternate && rerendered.has(run.fiber.alternate));
+			onExecute?.({ run, duration: null, setState, returnedCleanup: null });
+		}
+	};
+	return instrument({
 		onCommitFiberRoot(_rendererID, root) {
-			traverseRenderedFibers(root, (fiber, phase) => {
-				if (phase === "unmount" || !isCompositeFiber(fiber)) return;
-				for (const run of getEffectRuns(fiber, phase === "mount")) onRun(run);
-			});
+			try {
+				const rendered = new Set<Fiber>();
+				const runs: EffectRun[] = [];
+				traverseRenderedFibers(root, (fiber, phase) => {
+					if (phase === "unmount" || !isCompositeFiber(fiber)) return;
+					rendered.add(fiber);
+					runs.push(...getEffectRuns(fiber, phase === "mount"));
+				});
+				if (layoutRuns) flushLayout(rendered);
+				for (const run of runs) {
+					onRun?.(run);
+					if (!onExecute) continue;
+					if (run.kind === "passive")
+						trackPassive(run, root as Root, onExecute);
+					else {
+						if (!layoutRuns) {
+							layoutRuns = [];
+							queueMicrotask(() => flushLayout(new Set()));
+						}
+						layoutRuns.push(run);
+					}
+				}
+			} catch {}
 		},
 	});
+};

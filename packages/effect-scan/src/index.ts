@@ -7,10 +7,13 @@ export {
 } from "./dep-names";
 export {
 	changedDeps,
+	type EffectExecution,
 	type EffectKind,
 	type EffectRun,
+	getCurrentEffect,
 	getEffectRuns,
 	getEffects,
 	type RunReason,
+	type ScanHandlers,
 	scanEffects,
 } from "./effects";
