@@ -3,6 +3,7 @@ import { createCleanupDetector } from "./cleanup";
 import { getDepNames } from "./dep-names";
 import { type EffectRun, scanEffects } from "./effects";
 import { createLoopDetector, effectKey } from "./loops";
+import { createNetworkTracer } from "./network";
 import { createDepRules } from "./rules";
 
 export type RuleId =
@@ -299,6 +300,8 @@ export interface EngineOptions {
 	log?: boolean;
 	/** An effect body slower than this is E7, ms. Default 16. */
 	slowMs?: number;
+	/** Trace fetch / XHR requests. Default true. */
+	network?: boolean;
 	bufferSize?: number;
 	store?: Store;
 	/** Called after each effect body runs, with the component's fiber. */
@@ -310,6 +313,7 @@ export const createEngine = ({
 	breaker = true,
 	log = false,
 	slowMs = 16,
+	network = true,
 	bufferSize,
 	store = createStore(bufferSize),
 	onEffect,
@@ -440,12 +444,14 @@ export const createEngine = ({
 		},
 		shouldRun: loops.shouldRun,
 	});
+	const net = network ? createNetworkTracer({ store }) : null;
 	return {
 		store,
 		resetLoops: loops.reset,
 		stop() {
 			stop?.();
 			cleanup.stop();
+			net?.stop();
 		},
 	};
 };
