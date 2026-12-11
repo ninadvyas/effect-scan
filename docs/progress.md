@@ -56,6 +56,6 @@
 ## Phase 5 — Agents + CI
 - [x] 5.1 `effect-scan report <url>`: Playwright, injected before page scripts, steps file, markdown + JSON
 - [x] 5.2 `effect-scan ci`: baseline (`effect-scan-baseline.json`), `--fail-on`, `--update-baseline`, exit 1 only on new findings, `effect-scan-new.md` for PR comments
-- [ ] 5.3 GitHub Action
+- [x] 5.3 GitHub Action (`action.yml`, composite): start command, `effect-scan ci`, one updatable PR comment; exercised in the e2e job on the Vite fixture
 - [ ] 5.4 `effect-scan install` + llms.txt
 - [ ] 5.5 WebMCP tools + `effect-scan mcp`
