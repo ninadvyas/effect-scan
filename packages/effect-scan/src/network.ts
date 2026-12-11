@@ -5,6 +5,7 @@ import {
 	instrument,
 	isCompositeFiber,
 } from "bippy";
+import { currentContext } from "./context";
 import { isReadingSources } from "./dep-names";
 import { type EffectRun, getCurrentEffect } from "./effects";
 import { fail } from "./guard";
@@ -40,6 +41,10 @@ export interface TracedRequest {
 	initiator?: string;
 	/** Data library on the stack: axios, ky, swr, @tanstack/... */
 	library?: string;
+	/** Query / SWR key that made the request, from an adapter. */
+	query?: string;
+	/** Why the adapter fetched: mount, focus, invalidate, interval, ... */
+	cause?: string;
 }
 
 type Phase = "start" | "end" | "size";
@@ -141,7 +146,14 @@ const onUserEvent = (e: Event) => {
 const attribute = () => {
 	const { initiator, library } = fromStack();
 	const run = getCurrentEffect();
-	const base = { run, initiator, library };
+	const ctx = currentContext();
+	const base = {
+		run,
+		initiator,
+		library: ctx?.library ?? library,
+		...(ctx?.query === undefined ? {} : { query: ctx.query }),
+		...(ctx?.cause === undefined ? {} : { cause: ctx.cause }),
+	};
 	if (run)
 		return {
 			...base,
@@ -158,6 +170,14 @@ const attribute = () => {
 			fiberId: currentEvent.fiberId,
 			effect: null,
 			event: currentEvent.event,
+		};
+	if (ctx?.component)
+		return {
+			...base,
+			via: "query" as const,
+			component: ctx.component,
+			fiberId: ctx.fiberId ?? null,
+			effect: null,
 		};
 	return {
 		...base,
@@ -438,6 +458,8 @@ export const createNetworkTracer = ({
 			if (req.event) event.event = req.event;
 			if (req.initiator) event.initiator = req.initiator;
 			if (req.library) event.library = req.library;
+			if (req.query) event.query = req.query;
+			if (req.cause) event.cause = req.cause;
 			events.set(req, event);
 			store.push(event);
 			return;

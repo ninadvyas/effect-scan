@@ -28,6 +28,16 @@
 				"default": "./dist/auto.cjs"
 			}
 		},
+		"./tanstack-query": {
+			"import": {
+				"types": "./dist/tanstack-query.d.mts",
+				"default": "./dist/tanstack-query.mjs"
+			},
+			"require": {
+				"types": "./dist/tanstack-query.d.cts",
+				"default": "./dist/tanstack-query.cjs"
+			}
+		},
 		"./auto.global.js": "./dist/auto.global.js"
 	},
 	"bin": {
@@ -43,6 +53,7 @@
 		"typecheck": "tsc -p ."
 	},
 	"devDependencies": {
+		"@tanstack/react-query": "^5.108.7",
 		"@types/node": "^26.6.12",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
@@ -55,5 +66,13 @@
 	},
 	"dependencies": {
 		"bippy": "^0.7.3"
+	},
+	"peerDependencies": {
+		"@tanstack/query-core": ">=4"
+	},
+	"peerDependenciesMeta": {
+		"@tanstack/query-core": {
+			"optional": true
+		}
 	}
 }

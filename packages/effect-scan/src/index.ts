@@ -5,6 +5,7 @@ export {
 	type Registration,
 	type RegistrationKind,
 } from "./cleanup";
+export { type RequestContext, withRequestContext } from "./context";
 export {
 	getDepNames,
 	getEffectHookSources,

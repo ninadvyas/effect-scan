@@ -15,6 +15,7 @@ export const routeOf = (url: string) =>
 
 /** Who fired the request, for messages. */
 const who = (r: TracedRequest) => {
+	if (r.via === "query") return `query ${r.query} in \`${r.component}\``;
 	if (r.via === "effect" && r.effect !== null)
 		return `\`useEffect #${r.effect + 1} in ${r.component}\``;
 	if (r.via === "event") return `the ${r.event} handler in \`${r.component}\``;
@@ -31,6 +32,9 @@ const BURST = 5;
 const CHAIN_GAP = 50;
 const SAVEABLE = 300;
 const NOISY = ["E1", "E2", "E3"] as const;
+/** N9: this many fetches of one query key within STORM_WINDOW. */
+const STORM = 5;
+const STORM_WINDOW = 2000;
 
 /** Network rules over the live request stream. Feed it every request phase. */
 export const createNetworkRules = ({
@@ -125,6 +129,31 @@ export const createNetworkRules = ({
 					message: `${who(r)} fired ${r.method} ${r.url} again; the effect is flagged ${flags.join(", ")}, so fix its dependencies first.`,
 					evidence: { method: r.method, url: r.url, flags },
 				});
+		}
+
+		// N9: one query key fetched again and again (refetch storm).
+		if (r.query !== undefined) {
+			const same = recent.filter(
+				(o) => o.query === r.query && r.start - o.start <= STORM_WINDOW,
+			);
+			if (same.length >= STORM) {
+				const causes = new Map<string, number>();
+				for (const o of same)
+					causes.set(o.cause ?? "?", (causes.get(o.cause ?? "?") ?? 0) + 1);
+				const span = r.start - (same[0] as TracedRequest).start;
+				add({
+					rule: "N9",
+					key: `query:${r.query}`,
+					component: r.component ?? r.initiator ?? "unknown",
+					message: `Query ${r.query} fetched ${same.length}× within ${ms(span)} (${[...causes].map(([c, n]) => `${c} ×${n}`).join(", ")}).`,
+					evidence: {
+						query: r.query,
+						count: same.length,
+						spanMs: Math.round(span),
+						causes: Object.fromEntries(causes),
+					},
+				});
+			}
 		}
 
 		// N3: many requests to one route pattern (/users/:id) in a 1s burst.
