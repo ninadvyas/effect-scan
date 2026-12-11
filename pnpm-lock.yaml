@@ -104,6 +104,9 @@ importers:
 
   packages/effect-scan:
     dependencies:
+      '@tanstack/query-core':
+        specifier: '>=4'
+        version: 5.108.7
       bippy:
         specifier: ^0.7.3
         version: 0.7.3(@types/react@19.3.3)(react@19.3.1)
