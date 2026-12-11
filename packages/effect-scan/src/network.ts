@@ -5,6 +5,7 @@ import {
 	instrument,
 	isCompositeFiber,
 } from "bippy";
+import { isReadingSources } from "./dep-names";
 import { type EffectRun, getCurrentEffect } from "./effects";
 import { createNetworkRules } from "./network-rules";
 import type { FindingInput, RequestEvent, Store } from "./store";
@@ -248,6 +249,12 @@ const fetchInfo = (input: unknown, init?: RequestInit) => {
 	};
 };
 
+// Script and source-map files we fetch ourselves to read dependency names.
+const isOwnFetch = (method: string, url: string) =>
+	isReadingSources() &&
+	/^GET$/i.test(method) &&
+	/\.(m?[jt]sx?|map)([?#]|$)/.test(url);
+
 let restore: (() => void) | null = null;
 const install = () => {
 	const undo: (() => void)[] = [];
@@ -258,7 +265,8 @@ const install = () => {
 			let req: TracedRequest | null = null;
 			try {
 				const i = fetchInfo(args[0], args[1]);
-				req = begin(i.method, i.url, i.bodyHash, i.signal);
+				if (!isOwnFetch(i.method, i.url))
+					req = begin(i.method, i.url, i.bodyHash, i.signal);
 			} catch {}
 			let p: Promise<Response>;
 			try {
