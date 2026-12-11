@@ -1,5 +1,11 @@
 export const VERSION = "0.0.0";
 export {
+	createCleanupDetector,
+	type MissingCleanup,
+	type Registration,
+	type RegistrationKind,
+} from "./cleanup";
+export {
 	getDepNames,
 	getEffectHookSources,
 	parseDepNames,

@@ -11,6 +11,12 @@
 - [x] 1.2 dependency names
 - [x] 1.3 effect body tracking (E4, E7, E8)
 - [x] 1.4 loop detection E3 + breaker
-- [ ] 1.5 missing cleanup E5
+- [x] 1.5 missing cleanup E5
 - [ ] 1.6 E1, E2, E6
 - [ ] 1.7 store, findings, getReport()
+
+## Extra
+- [x] Landing page (apps/website, #9), live at https://effect-scan.makerhouse.in (Vercel `effect-scan`, prebuilt deploy: redeploy by hand after website changes)
+
+## Blocked on owner
+- npm name reservation: npm account needs 2FA enabled before `effect-scan@0.0.0` placeholder can be published
