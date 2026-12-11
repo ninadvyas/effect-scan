@@ -11,3 +11,11 @@ npx effect-scan init
 ```
 
 Detects Next.js (app or pages router), React Router 7, TanStack Start, Vite, CRA / webpack or a plain `index.html` and adds a dev-only snippet that loads effect-scan before React. `--dry-run` shows the change first.
+
+## Report for agents
+
+```sh
+npx effect-scan report http://localhost:3000 --steps steps.json
+```
+
+Opens the page in headless Chromium (needs `playwright` in your project), injects effect-scan before the app's scripts, runs the steps and writes `effect-scan-report.md` + `effect-scan-report.json`. Steps are a JSON array of `{ "goto": "/path" }`, `{ "click": "selector" }`, `{ "fill": "selector", "value": "text" }`, `{ "press": "Enter", "selector"?: "..." }` and `{ "wait": 500 | "selector" }`. `--wait ms` (default 1000) lets effects settle; `--headed` shows the browser.

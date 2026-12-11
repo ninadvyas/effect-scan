@@ -53,6 +53,8 @@ export function start(options: StartOptions & { production: true }): Engine;
 export function start(options?: StartOptions): Engine | null;
 export function start(options: StartOptions = {}): Engine | null {
 	if (engine) return engine;
+	// Another copy (e.g. injected by `effect-scan report`) is already running.
+	if (globalThis.__EFFECT_SCAN__) return null;
 	try {
 		return run(options);
 	} catch (e) {

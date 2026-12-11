@@ -68,10 +68,14 @@
 		"bippy": "^0.7.3"
 	},
 	"peerDependencies": {
-		"@tanstack/query-core": ">=4"
+		"@tanstack/query-core": ">=4",
+		"playwright": ">=1.40"
 	},
 	"peerDependenciesMeta": {
 		"@tanstack/query-core": {
+			"optional": true
+		},
+		"playwright": {
 			"optional": true
 		}
 	}

@@ -52,3 +52,10 @@
 - [x] 4.2 React Router 7, TanStack Start, webpack/CRA, plain HTML
 - [x] 4.3 e2e fixtures (Vite, Next app router) in CI: copy, `init`, dev server, Playwright finds the planted bug
 - [x] 4.4 prod safety: off on production React (Next dev overlay aware), internal errors stop effect-scan with one notice, real prod-build e2e
+
+## Phase 5 — Agents + CI
+- [x] 5.1 `effect-scan report <url>`: Playwright, injected before page scripts, steps file, markdown + JSON
+- [ ] 5.2 `effect-scan ci`: baseline, thresholds, exit codes
+- [ ] 5.3 GitHub Action
+- [ ] 5.4 `effect-scan install` + llms.txt
+- [ ] 5.5 WebMCP tools + `effect-scan mcp`
