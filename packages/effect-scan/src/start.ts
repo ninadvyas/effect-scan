@@ -10,6 +10,7 @@ import {
 	toMarkdown,
 } from "./store";
 import { createToolbar, type Toolbar } from "./toolbar";
+import { registerWebMcpTools } from "./webmcp";
 
 export interface StartOptions extends EngineOptions {
 	/** Show the in-page overlay and toolbar. Default false. */
@@ -33,6 +34,7 @@ let engine: Engine | null = null;
 let overlay: Overlay | null = null;
 let toolbar: Toolbar | null = null;
 let unwatch: (() => void) | null = null;
+let unregisterTools: (() => void) | null = null;
 
 // React's bundleType: 0 = production build, 1 = development.
 const builds = () =>
@@ -90,18 +92,22 @@ const run = ({ ui, production, ...rest }: StartOptions): Engine | null => {
 		},
 	});
 	engine = e;
-	globalThis.__EFFECT_SCAN__ = {
+	const api: EffectScanApi = {
 		getReport: () => e.store.getReport(),
 		getMarkdown: () => toMarkdown(e.store.getReport()),
 		clear: () => e.store.clear(),
 		stop,
 	};
+	globalThis.__EFFECT_SCAN__ = api;
+	unregisterTools = registerWebMcpTools(api);
 	return e;
 };
 
 export const stop = () => {
 	unwatch?.();
 	unwatch = null;
+	unregisterTools?.();
+	unregisterTools = null;
 	engine?.stop();
 	engine = null;
 	overlay?.destroy();

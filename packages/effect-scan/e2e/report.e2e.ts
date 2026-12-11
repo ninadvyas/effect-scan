@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,5 +95,105 @@ describe("ci", () => {
 		const r = cli(["ci", url, "--fail-on", "loud"], out);
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("--fail-on");
+	});
+});
+
+interface Rpc {
+	result: {
+		protocolVersion: string;
+		capabilities: object;
+		serverInfo: { name: string };
+		tools: { name: string }[];
+	};
+	error: { code: number };
+}
+
+/** Talk JSON-RPC to `effect-scan mcp` over stdio. */
+const mcpClient = (args: string[] = []) => {
+	const child = spawn("node", [dist("cli.mjs"), "mcp", ...args], { env });
+	const waiting = new Map<number, (msg: unknown) => void>();
+	const lines: string[] = [];
+	let buf = "";
+	child.stdout.on("data", (d) => {
+		buf += d;
+		for (let i = buf.indexOf("\n"); i !== -1; i = buf.indexOf("\n")) {
+			const line = buf.slice(0, i);
+			buf = buf.slice(i + 1);
+			lines.push(line);
+			const msg = JSON.parse(line);
+			waiting.get(msg.id)?.(msg);
+		}
+	});
+	let id = 0;
+	const send = (method: string, params?: object) => {
+		const n = ++id;
+		child.stdin.write(
+			`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`,
+		);
+		return new Promise<Rpc>((resolve) => waiting.set(n, resolve as never));
+	};
+	const call = async (name: string, args: object = {}) =>
+		(await send("tools/call", { name, arguments: args })).result as unknown as {
+			content: { text: string }[];
+			isError?: boolean;
+		};
+	const close = () =>
+		new Promise<number | null>((resolve) => {
+			child.on("exit", resolve);
+			child.stdin.end();
+		});
+	return { child, send, call, close, lines };
+};
+
+describe("mcp", () => {
+	it("answers the JSON-RPC handshake without starting a browser", async () => {
+		const c = mcpClient();
+		const init = await c.send("initialize", {
+			protocolVersion: "2025-06-18",
+			capabilities: {},
+			clientInfo: { name: "test", version: "1" },
+		});
+		expect(init.result.protocolVersion).toBe("2025-06-18");
+		expect(init.result.capabilities).toEqual({ tools: {} });
+		expect(init.result.serverInfo.name).toBe("effect-scan");
+		c.child.stdin.write(
+			`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+		);
+		const list = await c.send("tools/list");
+		expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual([
+			"open_page",
+			"get_report",
+			"get_findings",
+			"run_steps",
+			"clear",
+		]);
+		expect((await c.send("nope")).error.code).toBe(-32601);
+		const noPage = await c.call("get_report");
+		expect(noPage.isError).toBe(true);
+		expect(noPage.content[0]?.text).toContain("open_page");
+		expect(await c.close()).toBe(0);
+		expect(c.lines).toHaveLength(4);
+	});
+
+	it("opens the page and reads, drives and clears it", async () => {
+		const c = mcpClient([url]);
+		await c.send("initialize", { protocolVersion: "2025-06-18" });
+		const findings = JSON.parse(
+			(await c.call("get_findings")).content[0]?.text ?? "",
+		);
+		expect(findings.map((f: { id: string }) => f.id)).toContain("E1:Ticker#0");
+		const steps = await c.call("run_steps", {
+			steps: [{ click: "p" }, { wait: 100 }],
+		});
+		expect(steps.content[0]?.text).toContain("Ran 2 step(s).");
+		const bad = await c.call("run_steps", { steps: [{ tap: "p" }] });
+		expect(bad.isError).toBe(true);
+		expect((await c.call("clear")).content[0]?.text).toBe("Cleared.");
+		expect(
+			(await c.call("get_findings", { severity: "error" })).content[0]?.text,
+		).toBe("[]");
+		const opened = await c.call("open_page", { url });
+		expect(opened.content[0]?.text).toContain("E1 runs-every-render");
+		expect(await c.close()).toBe(0);
 	});
 });

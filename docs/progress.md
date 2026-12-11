@@ -58,4 +58,4 @@
 - [x] 5.2 `effect-scan ci`: baseline (`effect-scan-baseline.json`), `--fail-on`, `--update-baseline`, exit 1 only on new findings, `effect-scan-new.md` for PR comments
 - [x] 5.3 GitHub Action (`action.yml`, composite): start command, `effect-scan ci`, one updatable PR comment; exercised in the e2e job on the Vite fixture
 - [x] 5.4 `effect-scan install` (Claude Code skill, Cursor rule, AGENTS.md section; idempotent) + `apps/website/public/llms.txt`
-- [ ] 5.5 WebMCP tools + `effect-scan mcp`
+- [x] 5.5 WebMCP tools in the page (`effect_scan_get_report`, `_get_findings`, `_clear`) + `effect-scan mcp [url]` stdio server (open_page, get_report, get_findings, run_steps, clear)
