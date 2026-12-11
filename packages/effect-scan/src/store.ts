@@ -156,7 +156,12 @@ export interface RequestEvent {
 	/** How the request was attributed: inside an effect body, during a user event, or from the stack. */
 	via: "effect" | "event" | "stack" | null;
 	effect: number | null;
+	/** User event behind the request (`click`, `submit`, ...), when `via` is "event". */
+	event?: string;
+	/** First app frame of the call stack, `file:line`. */
 	initiator?: string;
+	/** Data library on the stack: axios, ky, swr, @tanstack/... */
+	library?: string;
 }
 export type ScanEvent = EffectEvent | RequestEvent;
 

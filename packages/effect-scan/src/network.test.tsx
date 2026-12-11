@@ -1,3 +1,5 @@
+import { act, useEffect, useLayoutEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { start, stop } from "./start";
 import type { RequestEvent } from "./store";
@@ -137,4 +139,61 @@ test("restores fetch on stop and can be turned off", async () => {
 	expect(globalThis.fetch).toBe(stub);
 	await fetch("/api/x");
 	expect(requests()).toEqual([]);
+});
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const mount = async (el: React.ReactNode) => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => root.render(el));
+	return { host, root };
+};
+
+function Search() {
+	const [q] = useState("a");
+	useLayoutEffect(() => {}, []);
+	useEffect(() => {
+		fetch(`/api/search?q=${q}`);
+	}, [q]);
+	return (
+		<button
+			type="button"
+			onClick={() => fetch("/api/save", { method: "POST" })}
+		>
+			save
+		</button>
+	);
+}
+
+test("attributes requests to the effect, then the user event, then the stack", async () => {
+	start();
+	const { host, root } = await mount(<Search />);
+	expect(requests()[0]).toMatchObject({
+		url: "/api/search?q=a",
+		via: "effect",
+		component: "Search",
+		effect: 1,
+	});
+	expect(requests()[0]?.fiberId).toEqual(expect.any(Number));
+
+	await act(async () => host.querySelector("button")?.click());
+	expect(requests()[1]).toMatchObject({
+		method: "POST",
+		via: "event",
+		event: "click",
+		component: "Search",
+		effect: null,
+	});
+
+	await new Promise((r) => setTimeout(r, 0));
+	await fetch("/api/later");
+	const later = requests()[2];
+	expect(later).toMatchObject({ via: "stack", component: null });
+	expect(later?.initiator).toMatch(/network\.test\.tsx:\d+$/);
+	await act(async () => root.unmount());
+	host.remove();
 });

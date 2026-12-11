@@ -24,7 +24,7 @@
 
 ## Phase 3 — Network
 - [x] 3.1 fetch + XHR patch, resource timing join, privacy defaults
-- [ ] 3.2 attribution: current effect → current event → stack fallback
+- [x] 3.2 attribution: current effect → current event → stack fallback
 - [ ] 3.3 rules N1 duplicate, N3 n-plus-one, N6 failed/slow, N7 heavy
 - [ ] 3.4 rules N2 waterfall, N4 effect-driven-refetch, N5 race, N8 after-unmount
 
