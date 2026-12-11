@@ -1,3 +1,5 @@
+import { getRDTHook, instrument } from "bippy";
+import { fail, onInternalError } from "./guard";
 import { createOverlay, type Overlay } from "./overlay";
 import {
 	createEngine,
@@ -12,6 +14,8 @@ import { createToolbar, type Toolbar } from "./toolbar";
 export interface StartOptions extends EngineOptions {
 	/** Show the in-page overlay and toolbar. Default false. */
 	ui?: boolean;
+	/** Also run on a production React build. Default false: effect-scan turns itself off there. */
+	production?: boolean;
 }
 
 export interface EffectScanApi {
@@ -28,11 +32,46 @@ declare global {
 let engine: Engine | null = null;
 let overlay: Overlay | null = null;
 let toolbar: Toolbar | null = null;
+let unwatch: (() => void) | null = null;
 
-/** Start scanning (idempotent). Exposes `window.__EFFECT_SCAN__` for agents and the CLI. */
-export const start = (options: StartOptions = {}): Engine => {
+// React's bundleType: 0 = production build, 1 = development.
+const builds = () =>
+	[...(getRDTHook().renderers?.values() ?? [])].map(
+		(r) => (r as { bundleType?: number }).bundleType,
+	);
+// Next.js dev mounts its error overlay with a production react-dom next to the app's dev one.
+const productionOnly = () => {
+	const b = builds();
+	return b.includes(0) && !b.includes(1);
+};
+
+/**
+ * Start scanning (idempotent). Exposes `window.__EFFECT_SCAN__` for agents and the CLI.
+ * Returns null (and does nothing) on a production React build, or if it fails to start.
+ */
+export function start(options: StartOptions & { production: true }): Engine;
+export function start(options?: StartOptions): Engine | null;
+export function start(options: StartOptions = {}): Engine | null {
 	if (engine) return engine;
-	const { ui, ...rest } = options;
+	try {
+		return run(options);
+	} catch (e) {
+		fail(e);
+		return null;
+	}
+}
+
+const run = ({ ui, production, ...rest }: StartOptions): Engine | null => {
+	if (!production) {
+		if (productionOnly()) return null;
+		// React usually loads after us: turn off on the first commit if it is a production build.
+		unwatch = instrument({
+			onCommitFiberRoot() {
+				if (productionOnly()) stop();
+			},
+		});
+	}
+	onInternalError(stop);
 	const store = rest.store ?? createStore(rest.bufferSize);
 	if (ui && typeof document !== "undefined") {
 		try {
@@ -59,6 +98,8 @@ export const start = (options: StartOptions = {}): Engine => {
 };
 
 export const stop = () => {
+	unwatch?.();
+	unwatch = null;
 	engine?.stop();
 	engine = null;
 	overlay?.destroy();

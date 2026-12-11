@@ -42,9 +42,13 @@ export const waitForUrl = async (url: string, ms = 90_000) => {
 	throw new Error(`${url} did not come up`);
 };
 
+// Vitest sets NODE_ENV=test; the tools under test pick their own.
+const { NODE_ENV: _, ...parentEnv } = process.env;
+export const env = {
+	...parentEnv,
+	NEXT_TELEMETRY_DISABLED: "1",
+	BROWSER: "none",
+};
+
 export const run = (cmd: string, args: string[], cwd: string): ChildProcess =>
-	spawn(cmd, args, {
-		cwd,
-		stdio: "pipe",
-		env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", BROWSER: "none" },
-	});
+	spawn(cmd, args, { cwd, stdio: "pipe", env });
