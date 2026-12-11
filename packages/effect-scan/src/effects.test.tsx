@@ -1,5 +1,3 @@
-// effects must load before react-dom so bippy's hook is in place.
-
 import { act, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
