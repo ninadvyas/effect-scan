@@ -30,6 +30,13 @@ export {
 	type LoopOptions,
 } from "./loops";
 export {
+	COLORS,
+	colorFor,
+	createOverlay,
+	hostElements,
+	type Overlay,
+} from "./overlay";
+export {
 	createDepRules,
 	type DepFinding,
 	type DepRuleOptions,
