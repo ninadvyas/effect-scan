@@ -1,7 +1,7 @@
 import { performance as native } from "node:perf_hooks";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vitest";
+import { beforeAll, expect, test } from "vitest";
 import { start, stop } from "../src/start";
 
 // jsdom's performance.now is a JS shim over Node's; browsers have a native one. Use Node's.
@@ -53,7 +53,7 @@ function Tree({ tick, bare }: { tick: number; bare: boolean }) {
 }
 
 /** Median ratio of update time with / without effect-scan, rounds interleaved. */
-const overhead = (bare: boolean) => {
+const overhead = (bare: boolean, rounds = ROUNDS) => {
 	(
 		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 	).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,7 +68,7 @@ const overhead = (bare: boolean) => {
 	const on: number[] = [];
 	const ratios: number[] = [];
 	// Interleave so JIT warm-up, GC and machine noise hit both sides alike.
-	for (let round = 0; round < ROUNDS; round++) {
+	for (let round = 0; round < rounds; round++) {
 		const a: number[] = [];
 		const b: number[] = [];
 		for (let i = 0; i < UPDATES; i++) a.push(update());
@@ -91,6 +91,12 @@ const check = (name: string, budget: number, bare: boolean) => {
 	);
 	expect(o).toBeLessThan(budget * SCALE);
 };
+
+// Warm the JIT on both code paths first, so the first test doesn't pay for it.
+beforeAll(() => {
+	overhead(false, 4);
+	overhead(true, 4);
+});
 
 test("list: 1000 rows whose effect fires on every update, < 15% overhead", () => {
 	check("list of 1000 rows", 0.15, false);
