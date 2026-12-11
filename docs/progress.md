@@ -42,6 +42,6 @@
 
 ## Phase 4 — Install everywhere
 - [x] 4.1 `effect-scan init`: Next app/pages router + Vite, dev-only snippet, `--dry-run`, idempotent
-- [ ] 4.2 React Router 7, TanStack Start, webpack/CRA, plain HTML
+- [x] 4.2 React Router 7, TanStack Start, webpack/CRA, plain HTML
 - [ ] 4.3 e2e fixtures per framework in CI
 - [ ] 4.4 prod-safety tests
