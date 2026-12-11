@@ -18,8 +18,8 @@ test("reads simple dependency names", () => {
 
 test("handles nested calls, strings, comments and member access", () => {
 	const src = [
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: source text under test
 		"  React.useEffect(() => {",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: source text under test
 		'    fetch(`/api/${id}`, { method: "GET" }); // ) ]',
 		"    /* , ) */",
 		"  }, [user.id, items[0], fn(a, b), 'x,y'])",
