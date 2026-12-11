@@ -18,6 +18,7 @@ const TRIGGER: Record<RuleId, string> = {
 	N6: "A 4xx/5xx or network error, or a request slower than 1s.",
 	N7: "A response larger than 500KB.",
 	N8: "A response that arrived after the component that asked for it unmounted.",
+	N9: "The same TanStack Query or SWR key refetched 5+ times in 2s (needs the adapter).",
 };
 
 const SECTIONS = [
@@ -91,8 +92,23 @@ export default function RootLayout({ children }) {
 					<h3>Vite</h3>
 					<pre>{`<!-- index.html, first thing in <head> -->
 <script type="module">
-  if (import.meta.env.DEV) await import("effect-scan/auto");
+  if (import.meta.env.DEV) import("effect-scan/auto");
 </script>`}</pre>
+					<h3>React Router 7 and TanStack Start</h3>
+					<pre>{`// app/root.tsx (React Router) or src/routes/__root.tsx (TanStack Start), inside <head>
+{import.meta.env.DEV && (
+  <script
+    src="//unpkg.com/effect-scan/dist/auto.global.js"
+    crossOrigin="anonymous"
+  />
+)}`}</pre>
+					<h3>Create React App, webpack, plain HTML</h3>
+					<p>
+						Use the script tag above in <code>public/index.html</code>. A plain
+						HTML file can't tell dev from production, so remove it before
+						deploying (effect-scan does nothing on production React builds, but
+						the file still downloads).
+					</p>
 					<h3>npm import</h3>
 					<pre>{`npm i -D effect-scan
 
@@ -150,7 +166,9 @@ start({
 // anywhere, e.g. from an agent or a test
 window.__EFFECT_SCAN__.getReport();   // { summary, findings, events }
 window.__EFFECT_SCAN__.getMarkdown(); // the same, as markdown
-window.__EFFECT_SCAN__.clear();`}</pre>
+window.__EFFECT_SCAN__.clear();
+
+// start() returns null on production React builds; pass production: true to force it on.`}</pre>
 					<p>
 						Each finding has a rule id, severity, component, effect position, a
 						message, evidence (counts, timings, dependency names) and a fix
@@ -160,34 +178,50 @@ window.__EFFECT_SCAN__.clear();`}</pre>
 					</p>
 
 					<h2 id="cli">CLI</h2>
-					<pre>{`npx effect-scan init                     # add the dev-only snippet
-npx effect-scan report <url>             # open the page, write effect-scan-report.md + .json
-npx effect-scan report <url> --steps steps.json
-npx effect-scan ci <url>                 # fail on new findings vs the baseline
-npx effect-scan install                  # agent skill for Claude Code, Cursor, Codex
-npx effect-scan mcp <url>                # MCP server with live tools for agents`}</pre>
+					<pre>{`effect-scan init [--dry-run] [--no-install]
+effect-scan report <url> [--steps steps.json] [--wait 1000] [--out dir] [--headed]
+effect-scan ci <url> [--baseline effect-scan-baseline.json] [--fail-on error|warning|info] [--update-baseline]
+effect-scan install [--agent claude|cursor|codex|all]
+effect-scan mcp [url] [--headed]`}</pre>
 					<p>
 						<code>report</code>, <code>ci</code> and <code>mcp</code> drive a
-						real browser with Playwright. effect-scan is injected before the
-						page loads, so they work even if the app doesn't install it.
+						real browser with Playwright (<code>npm i -D playwright</code>).
+						effect-scan is injected before the page loads, so they work even if
+						the app doesn't install it. <code>report</code> writes{" "}
+						<code>effect-scan-report.md</code> and <code>.json</code>.
 					</p>
-
+					<h3>Steps file</h3>
+					<pre>{`[
+  { "click": "text=Search" },
+  { "fill": "input[name=q]", "value": "react" },
+  { "press": "Enter" },
+  { "wait": 500 },
+  { "goto": "/cart" }
+]`}</pre>
 					<h2 id="ci">CI</h2>
 					<pre>{`# .github/workflows/effect-scan.yml
 on: pull_request
+permissions: { contents: read, pull-requests: write }
 jobs:
-  effect-scan:
+  scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
       - uses: ninadvyas/effect-scan@v1
         with:
+          url: http://localhost:3000
           start: npm run dev
-          url: http://localhost:3000`}</pre>
+          # optional: steps, wait, fail-on, baseline, working-directory`}</pre>
 					<p>
-						The action compares findings with{" "}
-						<code>effect-scan-baseline.json</code>, posts one comment with the
-						new ones, and fails only on new problems.
+						The action runs <code>effect-scan ci</code>, compares findings with{" "}
+						<code>effect-scan-baseline.json</code>, keeps one PR comment up to
+						date with the new ones, and fails only on new problems at or above{" "}
+						<code>fail-on</code> (default warning). Run{" "}
+						<code>npx effect-scan ci &lt;url&gt; --update-baseline</code> to
+						accept the current state.
 					</p>
 
 					<h2 id="agents">Agents</h2>
@@ -196,7 +230,13 @@ jobs:
 						agent knows to run effect-scan after touching effects or data
 						fetching. Live tools are available through{" "}
 						<code>npx effect-scan mcp</code> and, in browsers that support it,
-						WebMCP. There is also an <a href="/llms.txt">llms.txt</a>.
+						WebMCP (tools <code>effect_scan_get_report</code>,{" "}
+						<code>effect_scan_get_findings</code>,{" "}
+						<code>effect_scan_clear</code>). The MCP server exposes{" "}
+						<code>open_page</code>, <code>get_report</code>,{" "}
+						<code>get_findings</code>, <code>run_steps</code> and{" "}
+						<code>clear</code>. There is also an{" "}
+						<a href="/llms.txt">llms.txt</a>.
 					</p>
 
 					<h2 id="privacy">Privacy</h2>
