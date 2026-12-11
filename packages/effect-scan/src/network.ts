@@ -101,23 +101,32 @@ const selfFile = (() => {
 	}
 	return null;
 })();
+// `node_modules/axios/`, Vite's `.vite/deps/axios.js`, Turbopack chunks `node_modules_axios_lib_..._.js`.
 const LIBRARY =
-	/node_modules\/(?:\.vite\/deps\/)?(axios|ky|swr|@tanstack[/_][\w-]+)(?=[/.])/;
-const fromStack = () => {
+	/node_modules(?:\/(?:\.vite\/deps\/)?|_)(axios|ky|swr|@tanstack[/_][a-z-]+)(?=[/._])/;
+const libraryOf = (file: string) =>
+	LIBRARY.exec(file)?.[1]?.replace("@tanstack_", "@tanstack/");
+
+/**
+ * First app frame (`/src/App.tsx:12`) and the data library on the way to it, from a stack
+ * string in Chrome, Firefox or Safari format. Frames in `skip` files and node_modules are not app frames.
+ */
+export const parseStack = (stack: string, skip: (string | null)[] = []) => {
 	let initiator: string | undefined;
 	let library: string | undefined;
-	for (const line of (new Error().stack ?? "").split("\n").slice(1)) {
+	for (const line of stack.split("\n")) {
 		const f = frameOf(line);
-		if (!f || f.file === selfFile) continue;
-		const lib = LIBRARY.exec(f.file)?.[1];
-		if (lib && !library) library = lib.replace("@tanstack_", "@tanstack/");
-		if (f.file.includes("/node_modules/")) continue;
+		if (!f || skip.includes(f.file)) continue;
+		library ??= libraryOf(f.file);
+		if (/node_modules[/_]/.test(f.file)) continue;
 		const path = f.file.replace(/^[a-z][\w+.-]*:\/\/[^/]*/, "");
 		initiator = `${path}:${f.line}`;
 		break;
 	}
 	return { initiator, library };
 };
+const fromStack = (skip?: string) =>
+	parseStack(new Error().stack ?? "", [selfFile, skip ?? null]);
 
 type Owner = { component: string; fiberId: number; event: string };
 let currentEvent: Owner | null = null;
@@ -143,8 +152,8 @@ const onUserEvent = (e: Event) => {
 	}
 };
 
-const attribute = () => {
-	const { initiator, library } = fromStack();
+const attribute = (skip?: string) => {
+	const { initiator, library } = fromStack(skip);
 	const run = getCurrentEffect();
 	const ctx = currentContext();
 	const base = {
@@ -199,6 +208,36 @@ const emit = (req: TracedRequest, phase: Phase) => {
 	}
 };
 
+type Captured = ReturnType<typeof attribute>;
+// Owners captured when an HTTP client was called, for requests it starts after an async hop.
+const pending: { method: string; path: string; owner: Captured; at: number }[] =
+	[];
+const PENDING_MS = 30_000;
+const expectRequest = (
+	method: string,
+	url: string,
+	library?: string,
+	skip?: string,
+) => {
+	const path = url.replace(/[?#].*$/, "").replace(/^\.?\//, "");
+	if (!path) return;
+	const owner = attribute(skip);
+	if (library) owner.library = library;
+	pending.push({ method: method.toUpperCase(), path, owner, at: now() });
+	if (pending.length > 100) pending.shift();
+};
+const claim = (method: string, abs: string) => {
+	const base = abs.replace(/[?#].*$/, "");
+	const t = now();
+	const i = pending.findIndex(
+		(p) =>
+			t - p.at < PENDING_MS &&
+			p.method === method &&
+			(base === p.path || base.endsWith(`/${p.path}`)),
+	);
+	return i < 0 ? null : (pending.splice(i, 1)[0] as (typeof pending)[0]).owner;
+};
+
 // Recent requests still waiting for their resource timing entry.
 const unsized: TracedRequest[] = [];
 let nextId = 1;
@@ -209,10 +248,19 @@ const begin = (
 	bodyHash: string | null,
 	signal: AbortSignal | null,
 ): TracedRequest => {
+	const m = method.toUpperCase();
+	const u = parseUrl(rawUrl);
+	const live = attribute();
+	const claimed = claim(m, u.abs);
+	// A live effect / event / adapter owner wins; else the owner captured when the client was called.
+	const owner =
+		claimed && (live.via === "stack" || live.via === null)
+			? { ...claimed, library: claimed.library ?? live.library }
+			: live;
 	const req: TracedRequest = {
 		id: nextId++,
-		method: method.toUpperCase(),
-		...parseUrl(rawUrl),
+		method: m,
+		...u,
 		start: now(),
 		end: null,
 		status: null,
@@ -220,7 +268,7 @@ const begin = (
 		size: null,
 		bodyHash,
 		signal,
-		...attribute(),
+		...owner,
 	};
 	unsized.push(req);
 	if (unsized.length > 200) unsized.shift();
@@ -395,9 +443,16 @@ const install = () => {
 		} catch {}
 	}
 
+	const g2 = globalThis as { __EFFECT_SCAN_NET__?: unknown };
+	g2.__EFFECT_SCAN_NET__ = { expect: expectRequest };
+	undo.push(() => {
+		g2.__EFFECT_SCAN_NET__ = undefined;
+	});
+
 	restore = () => {
 		for (const u of undo.reverse()) u();
 		unsized.length = 0;
+		pending.length = 0;
 		currentEvent = null;
 	};
 };

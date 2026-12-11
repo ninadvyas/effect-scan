@@ -48,6 +48,16 @@
 				"default": "./dist/swr.cjs"
 			}
 		},
+		"./http": {
+			"import": {
+				"types": "./dist/http.d.mts",
+				"default": "./dist/http.mjs"
+			},
+			"require": {
+				"types": "./dist/http.d.cts",
+				"default": "./dist/http.cjs"
+			}
+		},
 		"./auto.global.js": "./dist/auto.global.js"
 	},
 	"bin": {
@@ -67,7 +77,9 @@
 		"@types/node": "^26.6.12",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
+		"axios": "^1.22.0",
 		"jsdom": "^31.2.0",
+		"ky": "^2.3.0",
 		"playwright": "1.65.1",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

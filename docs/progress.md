@@ -33,7 +33,7 @@
 ## Phase 6 — Library adapters
 - [x] 6.1 TanStack Query: `trackQueryClient(queryClient)` from `effect-scan/tanstack-query` labels requests with query key + cause (mount, focus, reconnect, invalidate, refetch, interval, prefetch) and the component; N9 refetch-storm rule
 - [x] 6.2 SWR: `effectScanSWR` middleware from `effect-scan/swr` labels requests with the SWR key, cause (mount, focus, reconnect, interval, revalidate) and component
-- [ ] 6.3 axios / ky labelling
+- [x] 6.3 axios / ky: library labelling tested on Chrome/Firefox/Safari/webpack/Turbopack stacks; `trackAxios` / `trackKy` from `effect-scan/http` keep the owner across async interceptors and ky's microtask
 
 ## Phase 8 — Website + launch
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page
