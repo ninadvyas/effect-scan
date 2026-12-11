@@ -12,6 +12,7 @@ import {
 	findingsFor,
 	networkTab,
 	type Toolbar,
+	timelineTab,
 } from "./toolbar";
 
 let store: Store;
@@ -411,4 +412,62 @@ test("effect slot links to its requests and a request links back to its effect",
 	click("[data-act=unpin]");
 	click("[data-tab=network]");
 	expect(bar.root.querySelectorAll(".row")).toHaveLength(3);
+});
+
+test("timeline puts effects and requests of the last 10s on one axis per component", () => {
+	const s = createStore();
+	s.push(effect({ at: 1000 }));
+	s.push(effect({ at: 15_000, index: 1 }));
+	s.push(request({ at: 14_000, duration: 2000 }));
+	s.push(
+		request({
+			id: 2,
+			at: 16_000,
+			duration: null,
+			status: null,
+			component: "Feed",
+			effect: 0,
+		}),
+	);
+	s.push(request({ id: 3, at: 12_000, status: 500, component: null }));
+	s.addFinding({
+		rule: "E2",
+		key: "List#1",
+		component: "List",
+		effect: 1,
+		message: "unstable",
+	});
+	const el = document.createElement("div");
+	el.innerHTML = timelineTab(s.getEvents(), s.getFindings(), {}, 20_000);
+	const lanes = [...el.querySelectorAll(".tl-row .tl-name")].map(
+		(n) => n.textContent,
+	);
+	expect(lanes).toEqual(["List", "Feed", "(no component)", ""]);
+	// The mount at 1s is outside the 10s window ending now (20s).
+	const dots = el.querySelectorAll<HTMLElement>(".tl-dot");
+	expect(dots).toHaveLength(1);
+	expect(dots[0]?.style.left).toBe("50%");
+	expect(dots[0]?.getAttribute("title")).toContain(
+		"useEffect #2 · changed userId",
+	);
+	expect(dots[0]?.style.background).not.toBe("");
+	const bars = [...el.querySelectorAll<HTMLElement>(".tl-bar")];
+	expect(
+		bars.map((b) => [parseFloat(b.style.left), parseFloat(b.style.width)]),
+	).toEqual([
+		[40, 20],
+		[60, 40],
+		[20, 0.4],
+	]);
+	expect(bars[2]?.classList.contains("bad")).toBe(true);
+	expect(bars[1]?.getAttribute("title")).toContain("pending");
+	expect(el.querySelector(".tl-axis")?.textContent).toBe("0s10.0s");
+	el.innerHTML = timelineTab(
+		s.getEvents(),
+		s.getFindings(),
+		{ component: "Feed" },
+		20_000,
+	);
+	expect(el.querySelectorAll(".tl-track")).toHaveLength(1);
+	expect(timelineTab([], [], {})).toContain("Nothing recorded yet.");
 });
