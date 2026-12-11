@@ -160,7 +160,7 @@ export function NetworkDemo() {
 						<div className="tl-label">
 							<code>{b.label}</code>
 							<span className="muted"> from {b.from}</span>
-							{b.flag && <span className="flag">{b.flag}</span>}
+							{b.flag && <span className="tag hit">{b.flag}</span>}
 						</div>
 						<div className="tl-track">
 							<div
