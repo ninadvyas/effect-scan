@@ -10,7 +10,7 @@
 - [x] 1.1 fired effects + changed dep indices (React 18 + 19)
 - [x] 1.2 dependency names
 - [x] 1.3 effect body tracking (E4, E7, E8)
-- [ ] 1.4 loop detection E3 + breaker
+- [x] 1.4 loop detection E3 + breaker
 - [ ] 1.5 missing cleanup E5
 - [ ] 1.6 E1, E2, E6
 - [ ] 1.7 store, findings, getReport()
