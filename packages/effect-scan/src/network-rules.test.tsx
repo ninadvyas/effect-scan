@@ -1,4 +1,4 @@
-import { act, useEffect, useState } from "react";
+import { act, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { routeOf } from "./network-rules";
@@ -221,4 +221,43 @@ test("N4: requests from an effect already flagged E1", async () => {
 		id: "N4:Noisy#0",
 		effect: 0,
 	});
+});
+
+test("E6 only when StrictMode's double mount repeats a request it didn't abort; no N1 for that pair", async () => {
+	start();
+	function Leaky() {
+		useEffect(() => {
+			fetch("/api/strict");
+		}, []);
+		return null;
+	}
+	function Aborts() {
+		useEffect(() => {
+			const ctrl = new AbortController();
+			fetch("/api/aborts", { signal: ctrl.signal }).catch(() => {});
+			return () => ctrl.abort();
+		}, []);
+		return null;
+	}
+	function Quiet() {
+		useEffect(() => {}, []);
+		return null;
+	}
+	await act(async () =>
+		createRoot(document.createElement("div")).render(
+			<StrictMode>
+				<Leaky />
+				<Aborts />
+				<Quiet />
+			</StrictMode>,
+		),
+	);
+	await answer();
+	expect(findings().map((f) => [f.rule, f.component, f.message])).toEqual([
+		[
+			"E6",
+			"Leaky",
+			"StrictMode ran `useEffect #1 in Leaky` twice on mount and it sent GET /api/strict both times without aborting the first.",
+		],
+	]);
 });

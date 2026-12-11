@@ -1,4 +1,4 @@
-import { act, StrictMode, useEffect, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { scanEffects } from "./effects";
@@ -14,10 +14,7 @@ afterEach(() => stop());
 const setup = () => {
 	const found: DepFinding[] = [];
 	const rules = createDepRules({ onFinding: (f) => found.push(f) });
-	stop = scanEffects({
-		onRun: rules.observeRun,
-		onExecute: rules.observeExecution,
-	});
+	stop = scanEffects({ onRun: rules.observeRun });
 	return found;
 };
 
@@ -95,16 +92,4 @@ test("real changes are not flagged", async () => {
 	for (let id = 0; id < 5; id++)
 		await act(async () => root.render(<Real id={id} />));
 	expect(found).toEqual([]);
-});
-
-test("E6: StrictMode double run on mount", async () => {
-	const found = setup();
-	await act(async () =>
-		createRoot(document.createElement("div")).render(
-			<StrictMode>
-				<Real id={1} />
-			</StrictMode>,
-		),
-	);
-	expect(found.map((f) => [f.rule, f.run.component])).toEqual([["E6", "Real"]]);
 });

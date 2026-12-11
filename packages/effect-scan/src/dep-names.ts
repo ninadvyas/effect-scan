@@ -231,3 +231,28 @@ export const peekEffectLocation = (fiber: Fiber, index: number) =>
 /** Dependency names of `fiber`'s effects if already read, without starting a lookup. */
 export const peekDepNames = (fiber: Fiber) =>
 	done.get(fiber.type as object)?.map((i) => i.names);
+
+// Bundled / generated file of a library: node_modules, Vite's prebundled deps, Turbopack chunks.
+const LIBRARY_FILE = /node_modules[/_]|\/\.vite\/deps\//;
+const library = new WeakMap<object, boolean[]>();
+
+/**
+ * True when the effect hook was called from library code (a hook in node_modules), so findings
+ * about it are not something the app can fix. Sync: reads the hook call sites once per type.
+ */
+export const isLibraryEffect = (fiber: Fiber, index: number) => {
+	const type = fiber.type as object;
+	if (!type) return false;
+	let list = library.get(type);
+	if (!list) {
+		try {
+			list = getEffectHookSources(fiber).map(
+				(s) => !!s?.fileName && LIBRARY_FILE.test(s.fileName),
+			);
+		} catch {
+			list = [];
+		}
+		library.set(type, list);
+	}
+	return list[index] ?? false;
+};

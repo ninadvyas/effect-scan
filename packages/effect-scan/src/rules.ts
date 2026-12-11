@@ -1,5 +1,5 @@
 import { type Fiber, getDisplayName, isCompositeFiber } from "bippy";
-import type { EffectExecution, EffectRun } from "./effects";
+import type { EffectRun } from "./effects";
 import { effectKey } from "./loops";
 
 /** Structural equality: same content, ignoring identity. Depth-limited and cycle-safe. */
@@ -55,8 +55,7 @@ export interface UnstableDep {
 
 export type DepFinding =
 	| { rule: "E1"; run: EffectRun; runs: number }
-	| { rule: "E2"; run: EffectRun; runs: number; deps: UnstableDep[] }
-	| { rule: "E6"; run: EffectRun };
+	| { rule: "E2"; run: EffectRun; runs: number; deps: UnstableDep[] };
 
 export interface DepRuleOptions {
 	/** Runs before E1 / E2 report. Default 3. */
@@ -66,8 +65,8 @@ export interface DepRuleOptions {
 
 /**
  * E1 runs-every-render (no dependency array), E2 unstable dependency (same content,
- * new identity, traced to the parent that passes it), E6 StrictMode double run on mount.
- * Each is reported once per effect slot.
+ * new identity, traced to the parent that passes it). Each is reported once per effect slot.
+ * (E6 lives in the network rules: a StrictMode double run only matters when it repeats a request.)
  */
 export const createDepRules = ({
 	minRuns = 3,
@@ -77,7 +76,6 @@ export const createDepRules = ({
 	// Number of E2 keys in `counts`.
 	let streaks = 0;
 	const reported = new Set<string>();
-	const execsPerRun = new WeakMap<EffectRun, number>();
 	const report = (key: string, finding: DepFinding) => {
 		if (reported.has(key)) return;
 		reported.add(key);
@@ -132,13 +130,6 @@ export const createDepRules = ({
 			const n = bump(`E2:${key}`);
 			if (n >= minRuns)
 				report(`E2:${key}`, { rule: "E2", run, runs: n, deps: unstable });
-		},
-		observeExecution(exec: EffectExecution) {
-			if (exec.run.reason !== "mount" || exec.run.kind !== "passive") return;
-			const n = (execsPerRun.get(exec.run) ?? 0) + 1;
-			execsPerRun.set(exec.run, n);
-			if (n === 2)
-				report(`E6:${effectKey(exec.run)}`, { rule: "E6", run: exec.run });
 		},
 	};
 };
