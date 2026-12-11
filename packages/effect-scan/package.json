@@ -1,8 +1,31 @@
 {
 	"name": "effect-scan",
-	"version": "0.0.0",
+	"version": "1.0.0",
 	"description": "See why every React effect runs and which network requests it fires",
+	"keywords": [
+		"react",
+		"useEffect",
+		"effects",
+		"devtools",
+		"debugging",
+		"performance",
+		"network",
+		"fetch",
+		"react-hooks",
+		"dependency-array"
+	],
+	"homepage": "https://effect-scan.makerhouse.in",
+	"bugs": {
+		"url": "https://github.com/ninadvyas/effect-scan/issues",
+		"email": "effectscan@makerhouse.in"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ninadvyas/effect-scan.git",
+		"directory": "packages/effect-scan"
+	},
 	"license": "MIT",
+	"author": "Maker House <effectscan@makerhouse.in> (https://makerhouse.in)",
 	"type": "module",
 	"main": "./dist/index.cjs",
 	"module": "./dist/index.mjs",

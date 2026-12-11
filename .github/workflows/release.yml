@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag like v1.2.3 to publish that version to npm.
+# npm trusted publishing (OIDC): no token secret; set this repo + workflow as the
+# package's trusted publisher on npmjs.com first. Provenance needs a public repo.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: Tag matches package version
+        run: |
+          v=$(node -p "require('./packages/effect-scan/package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME != package $v"; exit 1; }
+      - run: pnpm lint && pnpm typecheck && pnpm build && pnpm test
+      - run: npm publish --provenance --access public
+        working-directory: packages/effect-scan
+      - name: Move the major tag (for uses ninadvyas/effect-scan@v1)
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          git tag -f "$major"
+          git push -f origin "$major"
