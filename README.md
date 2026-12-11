@@ -10,4 +10,4 @@ Work in progress. See `docs/PLAN.md`.
 npx effect-scan init
 ```
 
-Detects Next.js (app or pages router) or Vite and adds a dev-only snippet that loads effect-scan before React. `--dry-run` shows the change first.
+Detects Next.js (app or pages router), React Router 7, TanStack Start, Vite, CRA / webpack or a plain `index.html` and adds a dev-only snippet that loads effect-scan before React. `--dry-run` shows the change first.

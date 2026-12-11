@@ -235,3 +235,104 @@ it("explains what to do when nothing is detected", () => {
 	expect(init(dir, {}, (l) => lines.push(l))).toBe(1);
 	expect(lines.join("\n")).toContain("auto.global.js");
 });
+
+describe("init: other frameworks", () => {
+	const doc = (
+		head: string,
+	) => `export function Layout({ children }: { children: React.ReactNode }) {
+	return (
+		<html lang="en">
+			${head}
+			<body>{children}</body>
+		</html>
+	);
+}
+`;
+	const devScript = `{import.meta.env.DEV && (
+					<script
+						src="//unpkg.com/effect-scan/dist/auto.global.js"
+						crossOrigin="anonymous"
+					/>
+				)}`;
+
+	it("React Router 7: app/root.tsx <head>", () => {
+		const dir = app({
+			"package.json": pkg({ "@react-router/dev": "7", vite: "7" }),
+			"index.html": "<html><head></head></html>",
+			"app/root.tsx": doc("<head>\n\t\t\t\t<Meta />\n\t\t\t</head>"),
+		});
+		expect(plan(dir).framework).toBe("react-router");
+		expect(run(dir)).toBe(0);
+		expect(text(dir, "app/root.tsx")).toContain(
+			`<head>\n\t\t\t\t${devScript}\n\t\t\t\t<Meta />`,
+		);
+		expect(text(dir, "index.html")).toBe("<html><head></head></html>");
+		expect(plan(dir).edits).toEqual([]);
+	});
+
+	it("TanStack Start: src/routes/__root.tsx <head>", () => {
+		const dir = app({
+			"package.json": pkg({ "@tanstack/react-start": "1", vite: "7" }),
+			"src/routes/__root.tsx": doc(
+				"<head>\n\t\t\t\t<HeadContent />\n\t\t\t</head>",
+			),
+		});
+		expect(plan(dir).framework).toBe("tanstack-start");
+		run(dir);
+		expect(text(dir, "src/routes/__root.tsx")).toContain(
+			`<head>\n\t\t\t\t${devScript}\n\t\t\t\t<HeadContent />`,
+		);
+	});
+
+	it("TanStack Start without a <head> prints instructions", () => {
+		const dir = app({
+			"package.json": pkg({ "@tanstack/react-start": "1" }),
+			"src/routes/__root.tsx": "export const Route = createRootRoute({});\n",
+		});
+		expect(run(dir)).toBe(1);
+	});
+
+	const page = `<!doctype html>
+<html>
+  <head>
+    <title>x</title>
+  </head>
+  <body></body>
+</html>
+`;
+	const tag = `  <head>
+    <!-- effect-scan: dev tool, a no-op on production React builds. Remove before deploying. -->
+    <script src="//unpkg.com/effect-scan/dist/auto.global.js" crossorigin="anonymous"></script>
+    <title>x</title>`;
+
+	it("CRA: public/index.html", () => {
+		const dir = app({
+			"package.json": JSON.stringify({
+				dependencies: { "react-scripts": "5" },
+			}),
+			"public/index.html": page,
+		});
+		expect(plan(dir).framework).toBe("cra");
+		run(dir);
+		expect(text(dir, "public/index.html")).toContain(tag);
+		expect(plan(dir).install).toBeNull();
+	});
+
+	it("webpack: src/index.html", () => {
+		const dir = app({
+			"package.json": pkg({ webpack: "5" }),
+			"src/index.html": page,
+		});
+		expect(plan(dir).framework).toBe("webpack");
+		run(dir);
+		expect(text(dir, "src/index.html")).toContain(tag);
+	});
+
+	it("plain HTML without package.json", () => {
+		const dir = app({ "index.html": page });
+		expect(plan(dir).framework).toBe("html");
+		run(dir);
+		expect(text(dir, "index.html")).toContain(tag);
+		expect(plan(dir).edits).toEqual([]);
+	});
+});

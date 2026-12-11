@@ -4,7 +4,15 @@ import { dirname, join } from "node:path";
 
 export const CDN = "//unpkg.com/effect-scan/dist/auto.global.js";
 
-export type Framework = "next-app" | "next-pages" | "vite";
+export type Framework =
+	| "next-app"
+	| "next-pages"
+	| "react-router"
+	| "tanstack-start"
+	| "vite"
+	| "cra"
+	| "webpack"
+	| "html";
 
 export interface Edit {
 	file: string;
@@ -87,10 +95,22 @@ const nextLines = [
 	"\t/>",
 	")}",
 ];
+const viteDevLines = [
+	"{import.meta.env.DEV && (",
+	"\t<script",
+	`\t\tsrc="${CDN}"`,
+	'\t\tcrossOrigin="anonymous"',
+	"\t/>",
+	")}",
+];
 const viteHtmlLines = [
 	'<script type="module">',
 	'\tif (import.meta.env.DEV) import("effect-scan/auto");',
 	"</script>",
+];
+const htmlLines = [
+	"<!-- effect-scan: dev tool, a no-op on production React builds. Remove before deploying. -->",
+	`<script src="${CDN}" crossorigin="anonymous"></script>`,
 ];
 
 /** What `init` inserts, per framework (also used for manual instructions). */
@@ -103,7 +123,21 @@ export const SNIPPETS: Record<Framework, { where: string; code: string[] }> = {
 		where: `pages/_document.tsx, inside <Head>, with \`${SCRIPT_IMPORT}\``,
 		code: nextLines,
 	},
+	"react-router": { where: "app/root.tsx, inside <head>", code: viteDevLines },
+	"tanstack-start": {
+		where: "src/routes/__root.tsx, inside <head>",
+		code: viteDevLines,
+	},
 	vite: { where: "index.html, first thing in <head>", code: viteHtmlLines },
+	cra: { where: "public/index.html, first thing in <head>", code: htmlLines },
+	webpack: {
+		where: "your HTML template, first thing in <head>",
+		code: htmlLines,
+	},
+	html: {
+		where: "index.html, first thing in <head> (before React loads)",
+		code: htmlLines,
+	},
 };
 
 const manual = (fw: Framework, why: string) =>
@@ -146,7 +180,12 @@ export const detect = (cwd: string): Framework | null => {
 		return first(cwd, [...jsx("app/layout"), ...jsx("src/app/layout")])
 			? "next-app"
 			: "next-pages";
+	if (has("@react-router/dev")) return "react-router";
+	if (has("@tanstack/react-start")) return "tanstack-start";
 	if (has("vite") && existsSync(join(cwd, "index.html"))) return "vite";
+	if (has("react-scripts")) return "cra";
+	if (has("webpack")) return "webpack";
+	if (existsSync(join(cwd, "index.html"))) return "html";
 	return null;
 };
 
@@ -156,7 +195,7 @@ export const plan = (cwd: string): Plan => {
 	const result: Plan = { framework, edits: [], install: null };
 	if (!framework) {
 		result.manual =
-			"Could not detect Next.js or Vite here.\n" +
+			"Could not detect Next.js, React Router, TanStack Start, Vite, webpack or an index.html here.\n" +
 			"Load effect-scan before React, in development only:\n\n" +
 			`  <script src="${CDN}" crossorigin="anonymous"></script>\n\n` +
 			'or as the first import of your entry file: import "effect-scan/auto";\n';
@@ -223,7 +262,18 @@ export const plan = (cwd: string): Plan => {
 			});
 			break;
 		}
-		default: {
+		case "react-router":
+			edit(first(cwd, jsx("app/root")), (src) =>
+				insertAfterTag(src, HEAD, viteDevLines),
+			);
+			break;
+		case "tanstack-start":
+			edit(
+				first(cwd, [...jsx("src/routes/__root"), ...jsx("app/routes/__root")]),
+				(src) => insertAfterTag(src, HEAD, viteDevLines),
+			);
+			break;
+		case "vite": {
 			edit(join(cwd, "index.html"), (src) =>
 				insertAfterTag(src, HEAD, viteHtmlLines),
 			);
@@ -243,6 +293,16 @@ export const plan = (cwd: string): Plan => {
 			}
 			break;
 		}
+		default:
+			edit(
+				first(
+					cwd,
+					framework === "html"
+						? ["index.html"]
+						: ["public/index.html", "src/index.html", "index.html"],
+				),
+				(src) => insertAfterTag(src, HEAD, htmlLines),
+			);
 	}
 	return result;
 };
