@@ -34,7 +34,12 @@
 	},
 	"overrides": [
 		{
-			"includes": ["**/*.test.ts", "**/*.test.tsx", "apps/playground/**"],
+			"includes": [
+				"**/*.test.ts",
+				"**/*.test.tsx",
+				"apps/playground/**",
+				"apps/website/src/demos.tsx"
+			],
 			"linter": {
 				"rules": {
 					"correctness": {
