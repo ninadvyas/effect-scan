@@ -5,7 +5,7 @@ import {
 	isCompositeFiber,
 } from "bippy";
 import { routeOf } from "./network-rules";
-import { COLORS, hostElements } from "./overlay";
+import { COLORS, colorFor, hostElements } from "./overlay";
 import {
 	type EffectEvent,
 	type EffectSlot,
@@ -84,6 +84,14 @@ button[aria-pressed=true]{color:#0A0A0A;background:${COLORS.ok};border-color:${C
 a{color:${COLORS.ok}}
 .muted{color:#888}
 button.link{background:none;border:0;padding:0;color:${COLORS.ok};text-decoration:underline;text-underline-offset:2px}
+.tl{padding-top:6px}
+.tl-row{display:flex;align-items:center;gap:8px;height:18px}
+.tl-name{width:120px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-track{position:relative;flex:1;height:14px;border-left:1px solid #2A2A2A;border-bottom:1px solid #1A1A1A}
+.tl-axis{flex:1;display:flex;justify-content:space-between}
+.tl-dot{position:absolute;top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%}
+.tl-bar{position:absolute;top:4px;height:6px;min-width:2px;border-radius:2px;background:${COLORS.info};opacity:.85}
+.tl-bar.bad{background:${COLORS.error}}
 .flagged{border-left:2px solid ${COLORS.warning};padding-left:8px}
 .empty{color:#888;padding:24px 0;text-align:center}
 `;
@@ -267,20 +275,68 @@ export const networkTab = (
 		.join("");
 };
 
-const timelineTab = (events: ScanEvent[]) => {
-	const rows = events.slice(-MAX_ROWS);
-	if (!rows.length) return empty("Nothing recorded yet.");
-	return rows
-		.reverse()
+const WINDOW_MS = 10_000;
+const MAX_LANES = 40;
+const pct = (n: number) => `${Math.max(0, Math.min(100, n)).toFixed(2)}%`;
+
+/**
+ * Effects (dots) and requests (bars) on one time axis, one lane per component.
+ * Shows the last 10s of recorded events (or everything since Clear, if less).
+ */
+export const timelineTab = (
+	events: ScanEvent[],
+	findings: Finding[],
+	{ component }: Pick<EffectsFilter, "component">,
+	at = performance.now(),
+) => {
+	if (!events.length) return empty("Nothing recorded yet.");
+	const last = events.reduce(
+		(t, e) =>
+			Math.max(
+				t,
+				e.type === "request"
+					? e.duration === null
+						? at
+						: e.at + e.duration
+					: e.at,
+			),
+		0,
+	);
+	const t0 = Math.max(last - WINDOW_MS, Math.min(...events.map((e) => e.at)));
+	const span = Math.max(last - t0, 1);
+	const lanes = new Map<string, ScanEvent[]>();
+	for (const e of events) {
+		const pending = e.type === "request" && e.duration === null;
+		const end = e.type === "request" ? e.at + (e.duration ?? 0) : e.at;
+		if (!pending && end < t0) continue;
+		const name = e.component ?? "(no component)";
+		if (component && name !== component) continue;
+		const lane = lanes.get(name);
+		if (lane) lane.push(e);
+		else lanes.set(name, [e]);
+	}
+	if (!lanes.size) return empty("Nothing matches the filter.");
+	const x = (t: number) => pct(((t - t0) / span) * 100);
+	const mark = (e: ScanEvent) => {
+		if (e.type === "effect") {
+			const color = colorFor(findings, e.component, [e.index]);
+			const title = `${e.kind === "layout" ? "useLayoutEffect" : "useEffect"} #${e.index + 1} · ${why(e)}${e.duration === null ? "" : ` · ${e.duration.toFixed(1)}ms`} · ${((e.at - t0) / 1000).toFixed(2)}s`;
+			return `<i class="tl-dot" style="left:${x(e.at)};background:${color}" title="${esc(title)}"></i>`;
+		}
+		const end = e.duration === null ? at : e.at + e.duration;
+		const bad = failed(e) || findingsFor(e, findings).length > 0;
+		const title = `${e.method} ${e.url} · ${e.error ?? e.status ?? "pending"}${e.duration === null ? "" : ` · ${Math.round(e.duration)}ms`}`;
+		return `<i class="tl-bar${bad ? " bad" : ""}" style="left:${x(e.at)};width:${pct(((end - Math.max(e.at, t0)) / span) * 100)}" title="${esc(title)}"></i>`;
+	};
+	const rows = [...lanes]
+		.sort((a, b) => b[1].length - a[1].length)
+		.slice(0, MAX_LANES)
 		.map(
-			(e) =>
-				`<div class="row"><span class="muted">${(e.at / 1000).toFixed(2)}s</span> ${
-					e.type === "effect"
-						? `${esc(e.component)} effect #${e.index + 1} <span class="muted">${esc(e.changed.join(", ") || e.reason)}</span>`
-						: `${esc(e.method)} ${esc(e.url)}`
-				}</div>`,
+			([name, list]) =>
+				`<div class="tl-row"><span class="tl-name" title="${esc(name)}">${esc(name)}</span><span class="tl-track">${list.map(mark).join("")}</span></div>`,
 		)
 		.join("");
+	return `<div class="tl">${rows}<div class="tl-row muted"><span class="tl-name"></span><span class="tl-axis"><span>0s</span><span>${(span / 1000).toFixed(1)}s</span></span></div></div>`;
 };
 
 /** Clipboard API, with a textarea fallback for non-secure origins (LAN IPs). */
@@ -377,8 +433,10 @@ export const createToolbar = (store: Store) => {
 					String(b.getAttribute("data-tab") === tab),
 				);
 			const net = tab === "network";
-			$<HTMLElement>(".tools").hidden = tab === "timeline";
-			$<HTMLElement>("[data-filter=severity]").hidden = net;
+			const timeline = tab === "timeline";
+			$<HTMLElement>(".tools").hidden = timeline && !filter.component;
+			$<HTMLElement>("[data-filter=severity]").hidden = tab !== "effects";
+			$<HTMLElement>("[data-filter=query]").hidden = timeline;
 			$<HTMLInputElement>("[data-filter=query]").placeholder = net
 				? "Filter components or URLs"
 				: "Filter components";
@@ -396,7 +454,7 @@ export const createToolbar = (store: Store) => {
 						? effectsTab(findings, store.getSlots(), filter, store.getEvents())
 						: net
 							? networkTab(store.getEvents(), findings, filter)
-							: timelineTab(store.getEvents());
+							: timelineTab(store.getEvents(), findings, filter);
 			place();
 		});
 	};
@@ -594,7 +652,6 @@ export const createToolbar = (store: Store) => {
 			if (!hit) return;
 			filter.component = hit.name;
 			filter.effect = undefined;
-			if (tab === "timeline") tab = "effects";
 			setOpen(true);
 		});
 	};
