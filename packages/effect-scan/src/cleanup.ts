@@ -57,10 +57,12 @@ const install = () => {
 	};
 	const wrapListen = (orig: EventTarget["addEventListener"]) =>
 		function (this: EventTarget, type: string, ...rest: unknown[]) {
-			record(() => ({
-				kind: "listener",
-				detail: `${targetName(this)} ${type}`,
-			}));
+			// A listener on an AbortSignal dies with the signal (routers and fetch wrappers do this).
+			if (Object.prototype.toString.call(this) !== "[object AbortSignal]")
+				record(() => ({
+					kind: "listener",
+					detail: `${targetName(this)} ${type}`,
+				}));
 			return (orig as (...a: unknown[]) => void).call(this, type, ...rest);
 		} as EventTarget["addEventListener"];
 	const proto = globalThis.EventTarget?.prototype;

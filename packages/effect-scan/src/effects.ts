@@ -70,6 +70,18 @@ export const getEffects = (fiber: Fiber | null | undefined): ReactEffect[] => {
 	return effects;
 };
 
+// Effects React pushes for its own hooks (useSyncExternalStore, useImperativeHandle). They are
+// not the component's useEffect calls: skip them, like React DevTools does.
+const INTERNAL = new Set([
+	"bound subscribeToStore",
+	"bound updateStoreInstance",
+	"bound imperativeHandleEffect",
+]);
+const isInternal = (effect: ReactEffect) => {
+	const create = effect.create as { name?: string } | undefined;
+	return !!create?.name && INTERNAL.has(create.name);
+};
+
 const kindOf = (tag: number): EffectKind | null => {
 	if (tag & PASSIVE) return "passive";
 	if (tag & LAYOUT) return "layout";
@@ -108,15 +120,19 @@ const pushRuns = (
 	const effects = getEffects(fiber);
 	let prevEffects: ReactEffect[] | null = null;
 	let component: string | null = null;
-	for (let index = 0; index < effects.length; index++) {
-		const effect = effects[index] as ReactEffect;
+	// Position among the component's own effect hooks (React-internal ones don't count).
+	let index = -1;
+	for (let i = 0; i < effects.length; i++) {
+		const effect = effects[i] as ReactEffect;
+		if (isInternal(effect)) continue;
+		index++;
 		if (!(effect.tag & HAS_EFFECT)) continue;
 		const kind = kindOf(effect.tag);
 		if (!kind || kind === "insertion") continue;
 		// Hot path: only look at the previous render once something fired.
 		prevEffects ??= isMount ? [] : getEffects(fiber.alternate);
 		component ??= getDisplayName(fiber.type) ?? "Anonymous";
-		const prevDeps = prevEffects[index]?.deps ?? null;
+		const prevDeps = prevEffects[i]?.deps ?? null;
 		const reason: RunReason = isMount
 			? "mount"
 			: effect.deps === null
@@ -137,6 +153,11 @@ const pushRuns = (
 		out.push(effect);
 	}
 };
+
+// SyncLane is 1 in React 18 and 2 in React 19 (1 is SyncHydrationLane there).
+const SYNC_LANES = 0b11;
+const hasSyncUpdate = (fiber: Fiber) =>
+	((fiber.lanes | (fiber.alternate?.lanes ?? 0)) & SYNC_LANES) !== 0;
 
 /** Effect runs of this commit, visiting only subtrees React flagged as having firing effects. */
 const collectRuns = (
@@ -218,36 +239,23 @@ export const scanEffects = (
 ) => {
 	const { onRun, onExecute, shouldRun }: ScanHandlers =
 		typeof handlers === "function" ? { onRun: handlers } : handlers;
-	// Layout effects already ran when React tells us about the commit. A layout effect that
-	// sets state forces another commit in the same task, so we watch for that instead.
-	let layoutRuns: EffectRun[] | null = null;
-	const flushLayout = (rerendered: Set<Fiber>) => {
-		const runs = layoutRuns ?? [];
-		layoutRuns = null;
-		for (const run of runs) {
-			const setState =
-				rerendered.has(run.fiber) ||
-				(!!run.fiber.alternate && rerendered.has(run.fiber.alternate));
-			onExecute?.({ run, duration: null, setState, returnedCleanup: null });
-		}
-	};
 	return instrument({
 		onCommitFiberRoot(_rendererID, root) {
 			try {
 				const runs: EffectRun[] = [];
 				const effects: ReactEffect[] = [];
 				const top = (root as { current?: Fiber }).current;
-				if (layoutRuns || typeof top?.subtreeFlags !== "number") {
-					// Full walk: settles layout effects from the previous commit (needs every rendered fiber).
-					const rendered = new Set<Fiber>();
+				if (typeof top?.subtreeFlags !== "number")
+					// No subtree flags to prune by: walk every rendered fiber.
 					traverseRenderedFibers(root, (fiber, phase) => {
-						if (phase === "unmount" || !isCompositeFiber(fiber)) return;
-						rendered.add(fiber);
-						if (fiber.updateQueue)
+						if (
+							phase !== "unmount" &&
+							isCompositeFiber(fiber) &&
+							fiber.updateQueue
+						)
 							pushRuns(fiber, phase === "mount", runs, effects);
 					});
-					if (layoutRuns) flushLayout(rendered);
-				} else collectRuns(top.child, runs, effects);
+				else collectRuns(top.child, runs, effects);
 				for (let i = 0; i < runs.length; i++) {
 					const run = runs[i] as EffectRun;
 					onRun?.(run);
@@ -260,19 +268,15 @@ export const scanEffects = (
 							onExecute,
 							shouldRun,
 						);
-					else {
-						if (!layoutRuns) {
-							layoutRuns = [];
-							queueMicrotask(() => {
-								try {
-									flushLayout(new Set());
-								} catch (e) {
-									fail(e);
-								}
-							});
-						}
-						layoutRuns.push(run);
-					}
+					// Layout effects already ran. One that set its own component's state left a
+					// sync update on the fiber, which React renders right after this commit.
+					else
+						onExecute({
+							run,
+							duration: null,
+							setState: hasSyncUpdate(run.fiber),
+							returnedCleanup: null,
+						});
 				}
 			} catch (e) {
 				fail(e);

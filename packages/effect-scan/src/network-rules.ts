@@ -74,10 +74,36 @@ export const createNetworkRules = ({
 		recent.push(r);
 		if (recent.length > 500) recent.shift();
 
+		// E6: StrictMode ran a mount effect twice (same run) and it repeated a request it didn't abort.
+		const strictTwin =
+			r.run?.reason === "mount"
+				? recent.find(
+						(o) =>
+							o !== r &&
+							o.run === r.run &&
+							o.method === r.method &&
+							o.abs === r.abs &&
+							!o.aborted &&
+							!o.signal?.aborted,
+					)
+				: undefined;
+		if (strictTwin && r.run)
+			add({
+				rule: "E6",
+				key: `${r.run.component}#${r.run.index}`,
+				component: r.run.component,
+				effect: r.run.index,
+				fiber: r.run.fiber,
+				message: `StrictMode ran ${who(r)} twice on mount and it sent ${r.method} ${r.url} both times without aborting the first.`,
+				evidence: { method: r.method, url: r.url },
+			});
+
 		// N1: same method + url + body, in flight together or within 1s.
+		// A StrictMode twin is E6, not a duplicate.
 		if (r.bodyHash !== null) {
 			const same = recent.filter(
 				(o) =>
+					o !== strictTwin &&
 					!o.aborted &&
 					!o.signal?.aborted &&
 					o.method === r.method &&

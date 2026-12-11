@@ -1,6 +1,11 @@
 import { type Fiber, getFiberId } from "bippy";
 import { createCleanupDetector } from "./cleanup";
-import { getDepNames, peekDepNames, peekEffectLocation } from "./dep-names";
+import {
+	getDepNames,
+	isLibraryEffect,
+	peekDepNames,
+	peekEffectLocation,
+} from "./dep-names";
 import { type EffectRun, scanEffects } from "./effects";
 import { fail } from "./guard";
 import { createLoopDetector, effectKey } from "./loops";
@@ -96,6 +101,8 @@ export interface FindingInput {
 	key?: string;
 	component: string;
 	effect?: number;
+	/** The component's fiber, so effect findings from library hooks can be dropped. Not stored. */
+	fiber?: Fiber;
 	message: string;
 	evidence?: Record<string, unknown>;
 }
@@ -272,6 +279,14 @@ export const createEngine = ({
 	onEffect,
 }: EngineOptions = {}) => {
 	const add = (input: FindingInput) => {
+		// An effect inside a library hook (radix, react-router, TanStack...) is not the app's to fix.
+		if (
+			input.rule[0] === "E" &&
+			input.fiber &&
+			input.effect !== undefined &&
+			isLibraryEffect(input.fiber, input.effect)
+		)
+			return;
 		const finding = store.addFinding(input);
 		if (log && finding?.count === 1)
 			console.warn(
@@ -282,6 +297,7 @@ export const createEngine = ({
 		key: `${run.component}#${run.index}`,
 		component: run.component,
 		effect: run.index,
+		fiber: run.fiber,
 	});
 	const loops = createLoopDetector({
 		breaker,
@@ -301,12 +317,6 @@ export const createEngine = ({
 					...slot(f.run),
 					message: `${where(f.run)} has no dependency array and ran on every render (${f.runs}×).`,
 					evidence: { runs: f.runs },
-				});
-			else if (f.rule === "E6")
-				add({
-					rule: "E6",
-					...slot(f.run),
-					message: `${where(f.run)} ran twice on mount (StrictMode).`,
 				});
 			else
 				names(f.run.fiber, f.run.index)
@@ -352,7 +362,6 @@ export const createEngine = ({
 		onExecute: (exec) => {
 			const { run } = exec;
 			loops.observe(exec);
-			deps.observeExecution(exec);
 			cleanup.observe(exec);
 			if (run.kind === "passive") net?.effectRan(run);
 			// Names are read once per component type; after that this is a sync lookup.
