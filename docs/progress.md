@@ -37,7 +37,7 @@
 
 ## Phase 7 — Hardening
 - [x] 7.1 overhead benchmark in CI (`pnpm bench`: 1000 rows with a firing effect each update ≈ 8% overhead, budget 15%; bare worst case ≈ 8–15%, budget 25%) + size budget (`pnpm size`: auto.global.js 33KB gzip, limit 60KB); engine hot path optimised (was 47%)
-- [ ] 7.2 React Compiler compatibility
+- [x] 7.2 React Compiler compatibility: tests with compiler-style components (`c()` memo cache): effect detection, no E2 on memoized values, dep-name fallback; no runtime change needed
 - [ ] 7.3 real-app check
 - [ ] 7.4 error isolation + self-disable
 
