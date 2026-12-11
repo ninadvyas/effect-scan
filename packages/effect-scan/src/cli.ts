@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { ci, isSeverity } from "./cli/ci";
 import { init } from "./cli/init";
 import { report } from "./cli/report";
 
@@ -11,6 +12,9 @@ Usage
   effect-scan report <url> [--steps steps.json] [--wait ms] [--out dir] [--headed]
       Open <url> in Chromium (Playwright) with effect-scan injected, run the steps,
       write effect-scan-report.md + effect-scan-report.json.
+  effect-scan ci <url> [report options] [--baseline file] [--fail-on level] [--update-baseline]
+      Run report, compare finding ids with the baseline, exit 1 on new findings at or
+      above --fail-on. Also writes effect-scan-new.md (new findings, for a PR comment).
 
 Options
   --dry-run      print the changes instead of writing them
@@ -19,6 +23,9 @@ Options
   --wait         time to let effects and requests settle after the steps (default 1000 ms)
   --out          directory for the report files (default: current directory)
   --headed       show the browser window
+  --baseline     baseline file (default effect-scan-baseline.json; missing = empty)
+  --fail-on      error | warning | info (default warning)
+  --update-baseline  write the current findings to the baseline and exit 0
   -h, --help     show this help
 `;
 
@@ -34,6 +41,9 @@ const main = async (argv: string[]): Promise<number> => {
 			wait: { type: "string" },
 			out: { type: "string" },
 			headed: { type: "boolean" },
+			baseline: { type: "string" },
+			"fail-on": { type: "string" },
+			"update-baseline": { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -53,6 +63,19 @@ const main = async (argv: string[]): Promise<number> => {
 	if (command === "report") {
 		if (!url) throw new Error("Usage: effect-scan report <url>");
 		return report(process.cwd(), { url, ...values, wait });
+	}
+	if (command === "ci") {
+		if (!url) throw new Error("Usage: effect-scan ci <url>");
+		const failOn = values["fail-on"] ?? "warning";
+		if (!isSeverity(failOn))
+			throw new Error("--fail-on takes error, warning or info.");
+		return ci(process.cwd(), {
+			url,
+			...values,
+			wait,
+			failOn,
+			updateBaseline: values["update-baseline"],
+		});
 	}
 	console.error(`Unknown command: ${command}\n\n${HELP}`);
 	return 1;
