@@ -458,7 +458,7 @@ export const createEngine = ({
 		},
 		shouldRun: loops.shouldRun,
 	});
-	const net = network ? createNetworkTracer({ store }) : null;
+	const net = network ? createNetworkTracer({ store, add }) : null;
 	return {
 		store,
 		resetLoops: loops.reset,
