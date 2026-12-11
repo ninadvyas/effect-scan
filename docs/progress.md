@@ -45,7 +45,7 @@
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page
 - [x] 8.2 docs page (install per framework, rules E1–N9, API, CLI, CI, agents, privacy, limits)
 - [x] 8.3 README with demo GIF, rules, comparison table, CLI/CI/agents, adapters
-- [ ] 8.4 npm publish 1.0
+- [ ] 8.4 npm publish 1.0 (prepared: version 1.0.0 + CHANGELOG, release.yml with trusted publishing + provenance; waits on owner: repo public, npm trusted publisher, tag v1.0.0)
 - [ ] 8.5 make repo public
 
 ## Extra

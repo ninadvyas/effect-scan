@@ -7,5 +7,6 @@
 	"access": "public",
 	"baseBranch": "main",
 	"updateInternalDependencies": "patch",
-	"ignore": ["playground"]
+	"ignore": ["playground"],
+	"format": false
 }
