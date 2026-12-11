@@ -2,6 +2,7 @@ import {
 	getDisplayName,
 	getFiberFromHostInstance,
 	getFiberId,
+	instrument,
 	isCompositeFiber,
 } from "bippy";
 import { type EffectRun, getCurrentEffect } from "./effects";
@@ -381,10 +382,18 @@ export const createNetworkTracer = ({
 	add?: (finding: FindingInput) => void;
 }) => {
 	const events = new WeakMap<TracedRequest, RequestEvent>();
-	const rules = createNetworkRules(add);
+	const rules = createNetworkRules({ add, getFindings: store.getFindings });
+	// N8 needs to know when a component that fired a request goes away.
+	const unhook = instrument({
+		onCommitFiberUnmount(_id, fiber) {
+			try {
+				if (isCompositeFiber(fiber)) rules.unmounted(getFiberId(fiber));
+			} catch {}
+		},
+	});
 	const stop = traceRequests((req, phase) => {
 		try {
-			rules(req, phase);
+			rules.observe(req, phase);
 		} catch {}
 		if (phase === "start") {
 			const event: RequestEvent = {
@@ -416,5 +425,16 @@ export const createNetworkTracer = ({
 		if (req.error) event.error = req.error;
 		store.touch();
 	});
-	return { stop };
+	return {
+		stop() {
+			stop();
+			unhook();
+		},
+		/** Tell the N5 rule a passive effect body just ran. */
+		effectRan(run: EffectRun) {
+			try {
+				rules.effectRan(run);
+			} catch {}
+		},
+	};
 };

@@ -1,5 +1,7 @@
+import type { EffectRun } from "./effects";
+import { effectKey } from "./loops";
 import type { TracedRequest } from "./network";
-import type { FindingInput } from "./store";
+import type { Finding, FindingInput } from "./store";
 
 const ID =
 	/^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,})$/i;
@@ -25,10 +27,23 @@ const WINDOW = 1000;
 const SLOW = 1000;
 const HEAVY = 500_000;
 const BURST = 5;
+/** N2: a request starting this soon after the previous one ended is "from its result". */
+const CHAIN_GAP = 50;
+const SAVEABLE = 300;
+const NOISY = ["E1", "E2", "E3"] as const;
 
 /** Network rules over the live request stream. Feed it every request phase. */
-export const createNetworkRules = (add: (f: FindingInput) => void) => {
+export const createNetworkRules = ({
+	add,
+	getFindings = () => [],
+}: {
+	add: (f: FindingInput) => void;
+	getFindings?: () => Finding[];
+}) => {
 	let recent: TracedRequest[] = [];
+	const chains = new WeakMap<TracedRequest, TracedRequest[]>();
+	const unmountedAt = new WeakMap<TracedRequest, number>();
+	const raced = new WeakSet<TracedRequest>();
 	const finding = (
 		rule: FindingInput["rule"],
 		r: TracedRequest,
@@ -80,6 +95,38 @@ export const createNetworkRules = (add: (f: FindingInput) => void) => {
 			}
 		}
 
+		// N2: started right after a request from the same component finished.
+		if (r.component) {
+			const prev = [...recent]
+				.reverse()
+				.find(
+					(o) =>
+						o !== r &&
+						o.component === r.component &&
+						o.end !== null &&
+						!o.aborted &&
+						r.start >= o.end &&
+						r.start - o.end <= CHAIN_GAP,
+				);
+			if (prev) chains.set(r, [...(chains.get(prev) ?? [prev]), r]);
+		}
+
+		// N4: an effect already flagged as noisy keeps firing requests.
+		if (r.via === "effect" && r.effect !== null) {
+			const slot = `${r.component}#${r.effect}`;
+			const ids = new Set(getFindings().map((f) => f.id));
+			const flags = NOISY.filter((rule) => ids.has(`${rule}:${slot}`));
+			if (flags.length)
+				add({
+					rule: "N4",
+					key: slot,
+					component: r.component ?? "unknown",
+					effect: r.effect,
+					message: `${who(r)} fired ${r.method} ${r.url} again; the effect is flagged ${flags.join(", ")}, so fix its dependencies first.`,
+					evidence: { method: r.method, url: r.url, flags },
+				});
+		}
+
 		// N3: many requests to one route pattern (/users/:id) in a 1s burst.
 		const route = routeOf(r.url);
 		if (route.includes(":id")) {
@@ -105,6 +152,37 @@ export const createNetworkRules = (add: (f: FindingInput) => void) => {
 	const onEnd = (r: TracedRequest) => {
 		if (r.aborted || r.end === null) return;
 		const duration = r.end - r.start;
+		// N8: settled after the component that fired it unmounted.
+		const gone = unmountedAt.get(r);
+		if (gone !== undefined)
+			finding(
+				"N8",
+				r,
+				"",
+				`${r.method} ${r.url} from ${who(r)} settled ${ms(r.end - gone)} after \`${r.component}\` unmounted.`,
+				{ afterMs: Math.round(r.end - gone) },
+			);
+		// N2: three or more back-to-back requests that could have run in parallel.
+		const chain = chains.get(r);
+		if (chain && chain.length >= 3) {
+			const first = chain[0] as TracedRequest;
+			const serial = r.end - first.start;
+			const parallel = Math.max(
+				...chain.map((c) => (c.end ?? r.end ?? 0) - c.start),
+			);
+			if (serial - parallel >= SAVEABLE)
+				add({
+					rule: "N2",
+					key: `${r.component}:${r.method} ${routeOf(first.url)}`,
+					component: r.component ?? "unknown",
+					message: `\`${r.component}\` ran ${chain.length} requests one after another (${chain.map((c) => `${c.method} ${c.url}`).join(" → ")}) taking ${ms(serial)}; in parallel about ${ms(parallel)}.`,
+					evidence: {
+						requests: chain.map((c) => `${c.method} ${c.url}`),
+						serialMs: Math.round(serial),
+						parallelMs: Math.round(parallel),
+					},
+				});
+		}
 		// N6: failed or slow.
 		if (r.error || (r.status ?? 0) >= 400)
 			finding(
@@ -136,9 +214,33 @@ export const createNetworkRules = (add: (f: FindingInput) => void) => {
 			);
 	};
 
-	return (r: TracedRequest, phase: "start" | "end" | "size") => {
-		if (phase === "start") onStart(r);
-		else if (phase === "end") onEnd(r);
-		else onSize(r);
+	return {
+		observe(r: TracedRequest, phase: "start" | "end" | "size") {
+			if (phase === "start") onStart(r);
+			else if (phase === "end") onEnd(r);
+			else onSize(r);
+		},
+		/** N5: an effect slot ran again while a request from its previous run is still in flight. */
+		effectRan(run: EffectRun) {
+			const key = effectKey(run);
+			for (const r of recent) {
+				if (r.end !== null || !r.run || r.run === run || raced.has(r)) continue;
+				if (r.signal?.aborted || effectKey(r.run) !== key) continue;
+				raced.add(r);
+				finding(
+					"N5",
+					r,
+					"",
+					`${who(r)} re-ran while its ${r.method} ${r.url} was still in flight and did not abort it; the stale response can overwrite the new one.`,
+					{ signal: !!r.signal },
+				);
+			}
+		},
+		unmounted(fiberId: number) {
+			const t = performance.now();
+			for (const r of recent)
+				if (r.end === null && r.fiberId === fiberId && !unmountedAt.has(r))
+					unmountedAt.set(r, t);
+		},
 	};
 };
