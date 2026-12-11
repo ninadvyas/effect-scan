@@ -2,7 +2,12 @@ import { defineConfig } from "tsdown";
 
 export default defineConfig([
 	{
-		entry: ["src/index.ts", "src/auto.ts", "src/tanstack-query.ts"],
+		entry: [
+			"src/index.ts",
+			"src/auto.ts",
+			"src/tanstack-query.ts",
+			"src/swr.ts",
+		],
 		format: ["esm", "cjs"],
 		dts: true,
 	},

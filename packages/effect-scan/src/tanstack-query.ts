@@ -1,4 +1,9 @@
-import { type RequestContext, withRequestContext } from "./context";
+import {
+	keyLabel,
+	type RequestContext,
+	renderingComponent,
+	withRequestContext,
+} from "./context";
 
 /** The parts of a TanStack Query `Query` we touch (v4 and v5). */
 interface QueryLike {
@@ -43,36 +48,6 @@ const wrap = (obj: object, key: string, c: string) => {
 	return () => {
 		target[key] = orig;
 	};
-};
-
-const label = (key: readonly unknown[], hash: string) => {
-	try {
-		const s = JSON.stringify(key);
-		return s.length > 80 ? `${s.slice(0, 77)}...` : s;
-	} catch {
-		return hash;
-	}
-};
-
-type Renderer = { getCurrentFiber?: () => { type?: unknown } | null };
-const hook = () =>
-	(
-		globalThis as {
-			__REACT_DEVTOOLS_GLOBAL_HOOK__?: { renderers?: Map<unknown, Renderer> };
-		}
-	).__REACT_DEVTOOLS_GLOBAL_HOOK__;
-/** Name of the component React is rendering right now (dev builds expose it to devtools). */
-export const renderingComponent = (): string | null => {
-	for (const r of hook()?.renderers?.values() ?? []) {
-		try {
-			const type = r.getCurrentFiber?.()?.type as
-				| { displayName?: string; name?: string; render?: { name?: string } }
-				| undefined;
-			const name = type?.displayName || type?.name || type?.render?.name;
-			if (name) return name;
-		} catch {}
-	}
-	return null;
 };
 
 // Component that last rendered with each query (useQuery builds it every render).
@@ -120,7 +95,7 @@ const patchQuery = (query: unknown) => {
 							: "mount");
 			if (mounting === this) mounting = null;
 			ctx = {
-				query: label(this.queryKey, this.queryHash),
+				query: keyLabel(this.queryKey, this.queryHash),
 				cause: why,
 				library: "@tanstack/query",
 				...users.get(this),
