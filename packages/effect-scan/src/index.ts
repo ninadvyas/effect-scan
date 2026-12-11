@@ -30,6 +30,11 @@ export {
 	type LoopOptions,
 } from "./loops";
 export {
+	createNetworkTracer,
+	type TracedRequest,
+	traceRequests,
+} from "./network";
+export {
 	COLORS,
 	colorFor,
 	createOverlay,
