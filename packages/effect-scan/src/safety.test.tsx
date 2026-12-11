@@ -143,6 +143,20 @@ test("if the UI can't be created, effect-scan doesn't start half-way", () => {
 	}
 });
 
+test("injected before the page exists, it starts and adds the UI on DOMContentLoaded", () => {
+	const html = document.documentElement;
+	document.removeChild(html);
+	try {
+		expect(start({ ui: true })).not.toBeNull();
+	} finally {
+		document.appendChild(html);
+	}
+	expect(ui()).toBe(0);
+	document.dispatchEvent(new Event("DOMContentLoaded"));
+	expect(ui()).toBe(2);
+	expect(notices()).toHaveLength(0);
+});
+
 test("an error in the network patch never breaks the app's request, and restores the patched globals", async () => {
 	const realFetch = globalThis.fetch;
 	const stub = vi.fn(async () => new Response("ok"));
