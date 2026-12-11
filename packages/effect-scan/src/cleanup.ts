@@ -127,8 +127,9 @@ export const createCleanupDetector = ({
 	return {
 		observe(exec: EffectExecution) {
 			const registrations = seen.get(exec.run);
+			if (!registrations) return;
 			seen.delete(exec.run);
-			if (!registrations?.length || exec.returnedCleanup !== false) return;
+			if (!registrations.length || exec.returnedCleanup !== false) return;
 			onMissingCleanup?.({ run: exec.run, registrations });
 		},
 		stop() {

@@ -70,7 +70,9 @@
 		"build": "tsdown",
 		"test": "vitest run",
 		"test:e2e": "vitest run --config vitest.e2e.config.ts",
-		"typecheck": "tsc -p ."
+		"typecheck": "tsc -p .",
+		"bench": "vitest run --config vitest.bench.config.ts",
+		"size": "node scripts/size.mjs"
 	},
 	"devDependencies": {
 		"@tanstack/react-query": "^5.108.7",

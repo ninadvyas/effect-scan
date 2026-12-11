@@ -25,6 +25,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+      - name: Bundle size (auto.global.js < 60KB gzip)
+        run: pnpm --filter effect-scan size
+      - name: Overhead benchmark (commit-time budget)
+        run: pnpm --filter effect-scan bench
 
   react18:
     runs-on: ubuntu-latest

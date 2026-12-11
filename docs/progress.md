@@ -35,6 +35,12 @@
 - [x] 6.2 SWR: `effectScanSWR` middleware from `effect-scan/swr` labels requests with the SWR key, cause (mount, focus, reconnect, interval, revalidate) and component
 - [x] 6.3 axios / ky: library labelling tested on Chrome/Firefox/Safari/webpack/Turbopack stacks; `trackAxios` / `trackKy` from `effect-scan/http` keep the owner across async interceptors and ky's microtask
 
+## Phase 7 — Hardening
+- [x] 7.1 overhead benchmark in CI (`pnpm bench`: 1000 rows with a firing effect each update ≈ 8% overhead, budget 15%; bare worst case ≈ 8–15%, budget 25%) + size budget (`pnpm size`: auto.global.js 33KB gzip, limit 60KB); engine hot path optimised (was 47%)
+- [ ] 7.2 React Compiler compatibility
+- [ ] 7.3 real-app check
+- [ ] 7.4 error isolation + self-disable
+
 ## Phase 8 — Website + launch
 - [x] 8.1 website v2: black + lime redesign, live demos on the real engine (E2, E3, E5, N1, N2 with real requests via a demo service worker), toolbar running on the page
 - [ ] 8.2 docs

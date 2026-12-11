@@ -74,6 +74,8 @@ export const createDepRules = ({
 	onFinding,
 }: DepRuleOptions = {}) => {
 	const counts = new Map<string, number>();
+	// Number of E2 keys in `counts`.
+	let streaks = 0;
 	const reported = new Set<string>();
 	const execsPerRun = new WeakMap<EffectRun, number>();
 	const report = (key: string, finding: DepFinding) => {
@@ -88,8 +90,8 @@ export const createDepRules = ({
 	};
 	return {
 		observeRun(run: EffectRun) {
-			const key = effectKey(run);
 			if (run.reason === "no-deps") {
+				const key = effectKey(run);
 				const n = bump(`E1:${key}`);
 				if (n >= minRuns) report(`E1:${key}`, { rule: "E1", run, runs: n });
 				return;
@@ -121,9 +123,12 @@ export const createDepRules = ({
 				unstable.push(dep);
 			}
 			if (!unstable.length) {
-				counts.delete(`E2:${key}`);
+				// Hot path: most changed deps are primitives; only touch the map when a streak exists.
+				if (streaks) streaks -= +counts.delete(`E2:${effectKey(run)}`);
 				return;
 			}
+			const key = effectKey(run);
+			if (!counts.has(`E2:${key}`)) streaks++;
 			const n = bump(`E2:${key}`);
 			if (n >= minRuns)
 				report(`E2:${key}`, { rule: "E2", run, runs: n, deps: unstable });
