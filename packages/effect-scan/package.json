@@ -1,0 +1,37 @@
+{
+	"name": "effect-scan",
+	"version": "0.0.0",
+	"description": "See why every React effect runs and which network requests it fires",
+	"license": "MIT",
+	"type": "module",
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.mjs",
+	"types": "./dist/index.d.mts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.mts",
+				"default": "./dist/index.mjs"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsdown src/index.ts --format esm,cjs --dts",
+		"test": "vitest run",
+		"typecheck": "tsc -p ."
+	},
+	"devDependencies": {
+		"tsdown": "^0.23.10",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"bippy": "^0.7.3"
+	}
+}
