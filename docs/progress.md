@@ -32,7 +32,7 @@
 
 ## Phase 6 — Library adapters
 - [x] 6.1 TanStack Query: `trackQueryClient(queryClient)` from `effect-scan/tanstack-query` labels requests with query key + cause (mount, focus, reconnect, invalidate, refetch, interval, prefetch) and the component; N9 refetch-storm rule
-- [ ] 6.2 SWR
+- [x] 6.2 SWR: `effectScanSWR` middleware from `effect-scan/swr` labels requests with the SWR key, cause (mount, focus, reconnect, interval, revalidate) and component
 - [ ] 6.3 axios / ky labelling
 
 ## Phase 8 — Website + launch

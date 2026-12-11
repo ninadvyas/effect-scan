@@ -38,6 +38,16 @@
 				"default": "./dist/tanstack-query.cjs"
 			}
 		},
+		"./swr": {
+			"import": {
+				"types": "./dist/swr.d.mts",
+				"default": "./dist/swr.mjs"
+			},
+			"require": {
+				"types": "./dist/swr.d.cts",
+				"default": "./dist/swr.cjs"
+			}
+		},
 		"./auto.global.js": "./dist/auto.global.js"
 	},
 	"bin": {
@@ -61,6 +71,7 @@
 		"playwright": "1.65.1",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
+		"swr": "^2.5.1",
 		"tsdown": "^0.23.10",
 		"vitest": "^5.1.2"
 	},
@@ -69,13 +80,17 @@
 	},
 	"peerDependencies": {
 		"@tanstack/query-core": ">=4",
-		"playwright": ">=1.40"
+		"playwright": ">=1.40",
+		"swr": ">=2"
 	},
 	"peerDependenciesMeta": {
 		"@tanstack/query-core": {
 			"optional": true
 		},
 		"playwright": {
+			"optional": true
+		},
+		"swr": {
 			"optional": true
 		}
 	}
