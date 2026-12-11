@@ -15,4 +15,11 @@ export default defineConfig([
 		deps: { alwaysBundle: [/^bippy/] },
 		outputOptions: { entryFileNames: "[name].global.js" },
 	},
+	{
+		// `npx effect-scan ...`: Node built-ins only.
+		entry: { cli: "src/cli.ts" },
+		format: "esm",
+		platform: "node",
+		dts: false,
+	},
 ]);
