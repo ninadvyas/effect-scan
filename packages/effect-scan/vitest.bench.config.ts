@@ -7,5 +7,8 @@ export default defineConfig({
 		environment: "jsdom",
 		setupFiles: ["bippy"],
 		testTimeout: 120_000,
+		// Shared CI runners swing ~±5 points between runs of the same code (10% / 17.6% / 10.2%
+		// seen). A real regression fails every attempt; a noisy neighbour rarely fails three.
+		retry: 2,
 	},
 });
