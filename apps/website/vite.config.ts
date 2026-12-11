@@ -5,7 +5,15 @@ import { defineConfig } from "vite";
 export default defineConfig({
 	plugins: [react()],
 	// Source maps let the live demos read dependency names, same as in a dev build.
-	build: { sourcemap: true },
+	build: {
+		sourcemap: true,
+		rollupOptions: {
+			input: {
+				main: fileURLToPath(new URL("index.html", import.meta.url)),
+				docs: fileURLToPath(new URL("docs/index.html", import.meta.url)),
+			},
+		},
+	},
 	resolve: {
 		alias: {
 			"effect-scan": fileURLToPath(

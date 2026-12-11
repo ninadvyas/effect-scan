@@ -34,9 +34,20 @@ import Script from "next/script";
 		tab: "Vite",
 		code: `<!-- index.html, first thing in <head> -->
 <script type="module">
-  if (import.meta.env.DEV) await import("effect-scan/auto");
+  if (import.meta.env.DEV) import("effect-scan/auto");
 </script>`,
-		note: "npm i -D effect-scan first. Vite drops the import from production builds.",
+		note: "npm i -D effect-scan first. Vite drops it from production builds.",
+	},
+	{
+		tab: "React Router",
+		code: `// app/root.tsx, inside <head>
+{import.meta.env.DEV && (
+  <script
+    src="//unpkg.com/effect-scan/dist/auto.global.js"
+    crossOrigin="anonymous"
+  />
+)}`,
+		note: "Same for TanStack Start in src/routes/__root.tsx.",
 	},
 	{
 		tab: "npm",
@@ -270,7 +281,7 @@ export function App() {
 
 					<section>
 						<p className="eyebrow">Checks</p>
-						<h2>16 checks, live while you click around</h2>
+						<h2>17 checks, live while you click around</h2>
 						<p>Each one names the component and says how to fix it.</p>
 						<div className="grid">
 							{RULES.map(([id, name, desc]) => (

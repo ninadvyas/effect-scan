@@ -63,4 +63,9 @@ export const RULES: [string, string, string][] = [
 	],
 	["N7", "Heavy response", "Responses over 500KB."],
 	["N8", "After unmount", "Response handled after the component is gone."],
+	[
+		"N9",
+		"Refetch storm",
+		"The same query key refetched again and again by a library.",
+	],
 ];
