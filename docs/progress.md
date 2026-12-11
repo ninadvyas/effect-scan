@@ -19,7 +19,7 @@
 - [x] 2.1 canvas overlay: pulse on effect fire, severity colours
 - [x] 2.2 toolbar shell, `effect-scan/auto` + `auto.global.js` entry points
 - [x] 2.3 Effects tab: grouped slots, findings + fix, filters, open-in-editor links
-- [ ] 2.4 inspect mode
+- [x] 2.4 inspect mode: hover highlight, click pins Effects tab to the component, Esc exits
 - [ ] 2.5 Copy for agent
 
 ## Phase 3 — Network
