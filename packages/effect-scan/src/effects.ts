@@ -12,6 +12,11 @@ const HAS_EFFECT = 0b0001;
 const INSERTION = 0b0010;
 const LAYOUT = 0b0100;
 const PASSIVE = 0b1000;
+// Fiber flags (ReactFiberFlags, same in 18 and 19): a fiber with a firing passive effect gets
+// Passive, one with a firing layout effect gets Update; parents aggregate them in subtreeFlags.
+const FIBER_UPDATE = 0b100;
+const FIBER_PASSIVE = 0b100000000000;
+const FIBER_EFFECTS = FIBER_UPDATE | FIBER_PASSIVE;
 
 export type EffectKind = "passive" | "layout" | "insertion";
 export type RunReason = "mount" | "no-deps" | "deps-changed";
@@ -29,8 +34,6 @@ export interface EffectRun {
 	nextDeps: readonly unknown[] | null;
 }
 
-const effectOf = new WeakMap<EffectRun, ReactEffect>();
-
 interface ReactEffect {
 	tag: number;
 	create: () => unknown;
@@ -46,6 +49,8 @@ export interface EffectExecution {
 	setState: boolean;
 	/** The effect returned a cleanup function. `null` when unknown (layout). */
 	returnedCleanup: boolean | null;
+	/** When the body finished (performance.now), for passive effects. */
+	end?: number;
 }
 
 /** All effects a function component pushed in its last render, in call order. */
@@ -84,13 +89,33 @@ export const changedDeps = (
 	return changed;
 };
 
+const NONE = Object.freeze([]) as unknown as number[];
+
 /** Effects that will run because of this commit's render of `fiber`. */
 export const getEffectRuns = (fiber: Fiber, isMount: boolean): EffectRun[] => {
-	const prevEffects = isMount ? [] : getEffects(fiber.alternate);
 	const runs: EffectRun[] = [];
-	getEffects(fiber).forEach((effect, index) => {
+	pushRuns(fiber, isMount, runs, []);
+	return runs;
+};
+
+/** Appends `fiber`'s effect runs to `runs` and their React effect objects to `out` (same order). */
+const pushRuns = (
+	fiber: Fiber,
+	isMount: boolean,
+	runs: EffectRun[],
+	out: ReactEffect[],
+) => {
+	const effects = getEffects(fiber);
+	let prevEffects: ReactEffect[] | null = null;
+	let component: string | null = null;
+	for (let index = 0; index < effects.length; index++) {
+		const effect = effects[index] as ReactEffect;
+		if (!(effect.tag & HAS_EFFECT)) continue;
 		const kind = kindOf(effect.tag);
-		if (!kind || kind === "insertion" || !(effect.tag & HAS_EFFECT)) return;
+		if (!kind || kind === "insertion") continue;
+		// Hot path: only look at the previous render once something fired.
+		prevEffects ??= isMount ? [] : getEffects(fiber.alternate);
+		component ??= getDisplayName(fiber.type) ?? "Anonymous";
 		const prevDeps = prevEffects[index]?.deps ?? null;
 		const reason: RunReason = isMount
 			? "mount"
@@ -99,19 +124,31 @@ export const getEffectRuns = (fiber: Fiber, isMount: boolean): EffectRun[] => {
 				: "deps-changed";
 		const run: EffectRun = {
 			fiber,
-			component: getDisplayName(fiber.type) ?? "Anonymous",
+			component,
 			index,
 			kind,
 			reason,
 			changed:
-				reason === "deps-changed" ? changedDeps(prevDeps, effect.deps) : [],
+				reason === "deps-changed" ? changedDeps(prevDeps, effect.deps) : NONE,
 			prevDeps,
 			nextDeps: effect.deps,
 		};
-		effectOf.set(run, effect);
 		runs.push(run);
-	});
-	return runs;
+		out.push(effect);
+	}
+};
+
+/** Effect runs of this commit, visiting only subtrees React flagged as having firing effects. */
+const collectRuns = (
+	fiber: Fiber | null,
+	runs: EffectRun[],
+	out: ReactEffect[],
+) => {
+	for (let f = fiber; f; f = f.sibling) {
+		if (f.flags & FIBER_EFFECTS && f.updateQueue && isCompositeFiber(f))
+			pushRuns(f, f.alternate === null, runs, out);
+		if (f.subtreeFlags & FIBER_EFFECTS) collectRuns(f.child, runs, out);
+	}
 };
 
 let current: EffectRun | null = null;
@@ -124,12 +161,12 @@ type Root = { pendingLanes?: number };
 /** Wraps a passive effect's body so we can time it and see what it does. */
 const trackPassive = (
 	run: EffectRun,
+	effect: ReactEffect,
 	root: Root,
 	onExecute: (e: EffectExecution) => void,
 	shouldRun?: (run: EffectRun) => boolean,
 ) => {
-	const effect = effectOf.get(run);
-	if (!effect || typeof effect.create !== "function") return;
+	if (typeof effect.create !== "function") return;
 	const create = effect.create;
 	effect.create = () => {
 		let skip = false;
@@ -148,7 +185,8 @@ const trackPassive = (
 		try {
 			destroy = create();
 		} finally {
-			const duration = performance.now() - start;
+			const end = performance.now();
+			const duration = end - start;
 			current = prev;
 			const lanesAfter = root.pendingLanes ?? 0;
 			try {
@@ -157,6 +195,7 @@ const trackPassive = (
 					duration,
 					setState: (lanesAfter & ~lanesBefore) !== 0,
 					returnedCleanup: typeof destroy === "function",
+					end,
 				});
 			} catch (e) {
 				fail(e);
@@ -195,19 +234,32 @@ export const scanEffects = (
 	return instrument({
 		onCommitFiberRoot(_rendererID, root) {
 			try {
-				const rendered = new Set<Fiber>();
 				const runs: EffectRun[] = [];
-				traverseRenderedFibers(root, (fiber, phase) => {
-					if (phase === "unmount" || !isCompositeFiber(fiber)) return;
-					rendered.add(fiber);
-					runs.push(...getEffectRuns(fiber, phase === "mount"));
-				});
-				if (layoutRuns) flushLayout(rendered);
-				for (const run of runs) {
+				const effects: ReactEffect[] = [];
+				const top = (root as { current?: Fiber }).current;
+				if (layoutRuns || typeof top?.subtreeFlags !== "number") {
+					// Full walk: settles layout effects from the previous commit (needs every rendered fiber).
+					const rendered = new Set<Fiber>();
+					traverseRenderedFibers(root, (fiber, phase) => {
+						if (phase === "unmount" || !isCompositeFiber(fiber)) return;
+						rendered.add(fiber);
+						if (fiber.updateQueue)
+							pushRuns(fiber, phase === "mount", runs, effects);
+					});
+					if (layoutRuns) flushLayout(rendered);
+				} else collectRuns(top.child, runs, effects);
+				for (let i = 0; i < runs.length; i++) {
+					const run = runs[i] as EffectRun;
 					onRun?.(run);
 					if (!onExecute) continue;
 					if (run.kind === "passive")
-						trackPassive(run, root as Root, onExecute, shouldRun);
+						trackPassive(
+							run,
+							effects[i] as ReactEffect,
+							root as Root,
+							onExecute,
+							shouldRun,
+						);
 					else {
 						if (!layoutRuns) {
 							layoutRuns = [];

@@ -1,6 +1,6 @@
 import { type Fiber, getFiberId } from "bippy";
 import { createCleanupDetector } from "./cleanup";
-import { getDepNames, peekEffectLocation } from "./dep-names";
+import { getDepNames, peekDepNames, peekEffectLocation } from "./dep-names";
 import { type EffectRun, scanEffects } from "./effects";
 import { fail } from "./guard";
 import { createLoopDetector, effectKey } from "./loops";
@@ -149,7 +149,8 @@ export const createStore = (bufferSize = 2000) => {
 					});
 			} else requests++;
 			events.push(event);
-			if (events.length > bufferSize)
+			// Trim in batches: splicing on every push is O(buffer) per event.
+			if (events.length >= bufferSize * 2)
 				events.splice(0, events.length - bufferSize);
 			notify();
 		},
@@ -189,7 +190,7 @@ export const createStore = (bufferSize = 2000) => {
 			return findings.get(id) as Finding;
 		},
 		getFindings: () => [...findings.values()],
-		getEvents: () => [...events],
+		getEvents: () => events.slice(-bufferSize),
 		getSlots: () => [...slots.values()],
 		getReport(): Report {
 			const list = store.getFindings();
@@ -354,15 +355,18 @@ export const createEngine = ({
 			deps.observeExecution(exec);
 			cleanup.observe(exec);
 			if (run.kind === "passive") net?.effectRan(run);
+			// Names are read once per component type; after that this is a sync lookup.
+			const list = peekDepNames(run.fiber);
+			const known = list ? (list[run.index] ?? null) : undefined;
 			const event: EffectEvent = {
 				type: "effect",
-				at: now(),
+				at: exec.end ?? now(),
 				component: run.component,
 				fiberId: getFiberId(run.fiber),
 				index: run.index,
 				kind: run.kind,
 				reason: run.reason,
-				changed: run.changed.map((i) => `dep #${i + 1}`),
+				changed: run.changed.map((i) => depName(known ?? null, i)),
 				duration: exec.duration,
 				setState: exec.setState,
 			};
@@ -373,7 +377,7 @@ export const createEngine = ({
 			} catch (e) {
 				fail(e);
 			}
-			if (run.changed.length)
+			if (run.changed.length && known === undefined)
 				names(run.fiber, run.index)
 					.then((list) => {
 						if (!list) return;
@@ -396,9 +400,12 @@ export const createEngine = ({
 					message: `${where(run)} set state, forcing a sync re-render before paint.`,
 				});
 			if (run.kind === "passive" && run.reason !== "mount") {
-				const key = effectKey(run);
-				const n = exec.setState ? (setStateRuns.get(key) ?? 0) + 1 : 0;
-				setStateRuns.set(key, n);
+				let n = 0;
+				if (exec.setState) {
+					const key = effectKey(run);
+					n = (setStateRuns.get(key) ?? 0) + 1;
+					setStateRuns.set(key, n);
+				} else if (setStateRuns.size) setStateRuns.delete(effectKey(run));
 				if (n >= 3)
 					add({
 						rule: "E4",

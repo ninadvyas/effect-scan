@@ -48,6 +48,7 @@ export const createNetworkRules = ({
 	const chains = new WeakMap<TracedRequest, TracedRequest[]>();
 	const unmountedAt = new WeakMap<TracedRequest, number>();
 	const raced = new WeakSet<TracedRequest>();
+	const inflight = new Set<TracedRequest>();
 	const finding = (
 		rule: FindingInput["rule"],
 		r: TracedRequest,
@@ -245,14 +246,23 @@ export const createNetworkRules = ({
 
 	return {
 		observe(r: TracedRequest, phase: "start" | "end" | "size") {
-			if (phase === "start") onStart(r);
-			else if (phase === "end") onEnd(r);
-			else onSize(r);
+			if (phase === "start") {
+				// Requests fired by an effect body and still running, for N5.
+				if (r.run) inflight.add(r);
+				// ponytail: requests that never settle would pile up; keep the newest 200.
+				if (inflight.size > 200)
+					inflight.delete(inflight.values().next().value as TracedRequest);
+				onStart(r);
+			} else if (phase === "end") {
+				inflight.delete(r);
+				onEnd(r);
+			} else onSize(r);
 		},
 		/** N5: an effect slot ran again while a request from its previous run is still in flight. */
 		effectRan(run: EffectRun) {
+			if (!inflight.size) return;
 			const key = effectKey(run);
-			for (const r of recent) {
+			for (const r of inflight) {
 				if (r.end !== null || !r.run || r.run === run || raced.has(r)) continue;
 				if (r.signal?.aborted || effectKey(r.run) !== key) continue;
 				raced.add(r);

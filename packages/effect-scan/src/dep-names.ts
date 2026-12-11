@@ -227,3 +227,7 @@ export const getDepNames = (
  */
 export const peekEffectLocation = (fiber: Fiber, index: number) =>
 	done.get(fiber.type as object)?.[index]?.location ?? undefined;
+
+/** Dependency names of `fiber`'s effects if already read, without starting a lookup. */
+export const peekDepNames = (fiber: Fiber) =>
+	done.get(fiber.type as object)?.map((i) => i.names);

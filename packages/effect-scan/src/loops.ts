@@ -20,8 +20,13 @@ export interface LoopOptions {
 }
 
 /** Key for one effect slot of one component instance, stable across renders. */
-export const effectKey = (run: EffectRun) =>
-	`${getFiberId(run.fiber)}:${run.index}`;
+// Memoized on the run (a symbol key, so it stays out of logs and JSON).
+const KEY = Symbol("effectKey");
+export const effectKey = (run: EffectRun) => {
+	const r = run as EffectRun & { [KEY]?: string };
+	r[KEY] ??= `${getFiberId(run.fiber)}:${run.index}`;
+	return r[KEY];
+};
 
 /**
  * E3: an effect that keeps setting state, re-rendering, and running again.
@@ -38,11 +43,11 @@ export const createLoopDetector = ({
 	const tripped = new Set<string>();
 	return {
 		observe(exec: EffectExecution) {
-			const key = effectKey(exec.run);
 			if (!exec.setState) {
-				streaks.delete(key);
+				if (streaks.size) streaks.delete(effectKey(exec.run));
 				return;
 			}
+			const key = effectKey(exec.run);
 			const now = performance.now();
 			const times = (streaks.get(key) ?? []).filter((t) => now - t <= windowMs);
 			times.push(now);
@@ -57,7 +62,8 @@ export const createLoopDetector = ({
 			}
 		},
 		/** For `scanEffects({ shouldRun })`: false once the breaker stopped this effect. */
-		shouldRun: (run: EffectRun) => !(breaker && tripped.has(effectKey(run))),
+		shouldRun: (run: EffectRun) =>
+			!(breaker && tripped.size && tripped.has(effectKey(run))),
 		/** Turn the breaker on or off while running. */
 		setBreaker(on: boolean) {
 			breaker = on;
