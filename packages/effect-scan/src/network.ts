@@ -7,6 +7,7 @@ import {
 } from "bippy";
 import { isReadingSources } from "./dep-names";
 import { type EffectRun, getCurrentEffect } from "./effects";
+import { fail } from "./guard";
 import { createNetworkRules } from "./network-rules";
 import type { FindingInput, RequestEvent, Store } from "./store";
 
@@ -132,7 +133,9 @@ const onUserEvent = (e: Event) => {
 		setTimeout(() => {
 			if (currentEvent === owner) currentEvent = null;
 		}, 0);
-	} catch {}
+	} catch (e) {
+		fail(e);
+	}
 };
 
 const attribute = () => {
@@ -170,7 +173,9 @@ const emit = (req: TracedRequest, phase: Phase) => {
 	for (const sink of sinks) {
 		try {
 			sink(req, phase);
-		} catch {}
+		} catch (e) {
+			fail(e);
+		}
 	}
 };
 
@@ -216,7 +221,9 @@ const finish = (req: TracedRequest, status: number | null, error?: unknown) => {
 				: String(e?.message || error || "network error");
 		}
 		emit(req, "end");
-	} catch {}
+	} catch (e) {
+		fail(e);
+	}
 };
 
 const joinTiming = (entry: PerformanceResourceTiming) => {
@@ -267,7 +274,9 @@ const install = () => {
 				const i = fetchInfo(args[0], args[1]);
 				if (!isOwnFetch(i.method, i.url))
 					req = begin(i.method, i.url, i.bodyHash, i.signal);
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 			let p: Promise<Response>;
 			try {
 				p = Reflect.apply(origFetch, this, args);
@@ -304,7 +313,9 @@ const install = () => {
 		proto.open = function (this: XMLHttpRequest, ...args: unknown[]) {
 			try {
 				opened.set(this, { method: String(args[0]), url: String(args[1]) });
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 			return (open as (...a: unknown[]) => void).apply(this, args);
 		} as typeof open;
 		proto.send = function (
@@ -326,7 +337,9 @@ const install = () => {
 							: finish(r, null, r.aborted ? { name: "AbortError" } : undefined),
 					);
 				}
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 			try {
 				return send.call(this, body);
 			} catch (e) {
@@ -396,13 +409,17 @@ export const createNetworkTracer = ({
 		onCommitFiberUnmount(_id, fiber) {
 			try {
 				if (isCompositeFiber(fiber)) rules.unmounted(getFiberId(fiber));
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 		},
 	});
 	const stop = traceRequests((req, phase) => {
 		try {
 			rules.observe(req, phase);
-		} catch {}
+		} catch (e) {
+			fail(e);
+		}
 		if (phase === "start") {
 			const event: RequestEvent = {
 				type: "request",
@@ -442,7 +459,9 @@ export const createNetworkTracer = ({
 		effectRan(run: EffectRun) {
 			try {
 				rules.effectRan(run);
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 		},
 	};
 };

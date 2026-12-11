@@ -1,7 +1,7 @@
 import { start } from "effect-scan";
 
 /** The real effect-scan, with its overlay and toolbar, running on this page. */
-export const engine = start({ ui: true });
+export const engine = start({ ui: true, production: true });
 export const store = engine.store;
 
 let ready: Promise<boolean> | null = null;

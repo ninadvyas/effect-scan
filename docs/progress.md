@@ -46,4 +46,4 @@
 - [x] 4.1 `effect-scan init`: Next app/pages router + Vite, dev-only snippet, `--dry-run`, idempotent
 - [x] 4.2 React Router 7, TanStack Start, webpack/CRA, plain HTML
 - [x] 4.3 e2e fixtures (Vite, Next app router) in CI: copy, `init`, dev server, Playwright finds the planted bug
-- [ ] 4.4 prod-safety tests
+- [x] 4.4 prod safety: off on production React (Next dev overlay aware), internal errors stop effect-scan with one notice, real prod-build e2e

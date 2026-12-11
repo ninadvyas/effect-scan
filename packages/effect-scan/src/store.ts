@@ -2,6 +2,7 @@ import { type Fiber, getFiberId } from "bippy";
 import { createCleanupDetector } from "./cleanup";
 import { getDepNames, peekEffectLocation } from "./dep-names";
 import { type EffectRun, scanEffects } from "./effects";
+import { fail } from "./guard";
 import { createLoopDetector, effectKey } from "./loops";
 import { createNetworkTracer } from "./network";
 import { createDepRules } from "./rules";
@@ -217,7 +218,9 @@ export const createStore = (bufferSize = 2000) => {
 			for (const l of listeners) {
 				try {
 					l();
-				} catch {}
+				} catch (e) {
+					fail(e);
+				}
 			}
 		});
 	};
@@ -403,23 +406,28 @@ export const createEngine = ({
 					message: `${where(f.run)} ran twice on mount (StrictMode).`,
 				});
 			else
-				names(f.run.fiber, f.run.index).then((list) => {
-					const parts = f.deps.map((d) => {
-						const n = depName(list, d.index);
-						return d.prop && d.createdIn
-							? `\`${n}\` (prop \`${d.prop}\`, a new ${d.kind} from ${d.createdIn} each render)`
-							: `\`${n}\` (a new ${d.kind} each render)`;
-					});
-					add({
-						rule: "E2",
-						...slot(f.run),
-						message: `${where(f.run)} re-ran ${f.runs}× because ${parts.join(", ")} has the same content but a new identity.`,
-						evidence: {
-							runs: f.runs,
-							deps: f.deps.map((d) => ({ ...d, name: depName(list, d.index) })),
-						},
-					});
-				});
+				names(f.run.fiber, f.run.index)
+					.then((list) => {
+						const parts = f.deps.map((d) => {
+							const n = depName(list, d.index);
+							return d.prop && d.createdIn
+								? `\`${n}\` (prop \`${d.prop}\`, a new ${d.kind} from ${d.createdIn} each render)`
+								: `\`${n}\` (a new ${d.kind} each render)`;
+						});
+						add({
+							rule: "E2",
+							...slot(f.run),
+							message: `${where(f.run)} re-ran ${f.runs}× because ${parts.join(", ")} has the same content but a new identity.`,
+							evidence: {
+								runs: f.runs,
+								deps: f.deps.map((d) => ({
+									...d,
+									name: depName(list, d.index),
+								})),
+							},
+						});
+					})
+					.catch(fail);
 		},
 	});
 	const cleanup = createCleanupDetector({
@@ -460,14 +468,18 @@ export const createEngine = ({
 			store.push(event);
 			try {
 				onEffect?.(event, run.fiber);
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 			if (run.changed.length)
-				names(run.fiber, run.index).then((list) => {
-					if (!list) return;
-					event.changed = run.changed.map((i) => depName(list, i));
-					event.source = peekEffectLocation(run.fiber, run.index);
-					store.touch();
-				});
+				names(run.fiber, run.index)
+					.then((list) => {
+						if (!list) return;
+						event.changed = run.changed.map((i) => depName(list, i));
+						event.source = peekEffectLocation(run.fiber, run.index);
+						store.touch();
+					})
+					.catch(fail);
 			if (exec.duration !== null && exec.duration > slowMs)
 				add({
 					rule: "E7",

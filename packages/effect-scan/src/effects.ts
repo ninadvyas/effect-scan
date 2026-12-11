@@ -5,6 +5,7 @@ import {
 	isCompositeFiber,
 	traverseRenderedFibers,
 } from "bippy";
+import { fail } from "./guard";
 
 // Hook effect tags from React (ReactHookEffectTags). Same values in React 18 and 19.
 const HAS_EFFECT = 0b0001;
@@ -131,7 +132,13 @@ const trackPassive = (
 	if (!effect || typeof effect.create !== "function") return;
 	const create = effect.create;
 	effect.create = () => {
-		if (shouldRun && !shouldRun(run)) return undefined;
+		let skip = false;
+		try {
+			skip = !!shouldRun && !shouldRun(run);
+		} catch (e) {
+			fail(e);
+		}
+		if (skip) return undefined;
 		const prev = current;
 		// React clears a root's finished lanes after each commit, so new bits here = an update scheduled by this effect.
 		const lanesBefore = root.pendingLanes ?? 0;
@@ -151,7 +158,9 @@ const trackPassive = (
 					setState: (lanesAfter & ~lanesBefore) !== 0,
 					returnedCleanup: typeof destroy === "function",
 				});
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 		}
 		return destroy;
 	};
@@ -202,12 +211,20 @@ export const scanEffects = (
 					else {
 						if (!layoutRuns) {
 							layoutRuns = [];
-							queueMicrotask(() => flushLayout(new Set()));
+							queueMicrotask(() => {
+								try {
+									flushLayout(new Set());
+								} catch (e) {
+									fail(e);
+								}
+							});
 						}
 						layoutRuns.push(run);
 					}
 				}
-			} catch {}
+			} catch (e) {
+				fail(e);
+			}
 		},
 	});
 };

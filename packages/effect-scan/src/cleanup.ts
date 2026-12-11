@@ -3,6 +3,7 @@ import {
 	type EffectRun,
 	getCurrentEffect,
 } from "./effects";
+import { fail } from "./guard";
 
 export type RegistrationKind = "listener" | "interval" | "observer";
 export interface Registration {
@@ -16,12 +17,16 @@ export interface MissingCleanup {
 }
 
 const seen = new WeakMap<EffectRun, Registration[]>();
-const record = (reg: Registration) => {
-	const run = getCurrentEffect();
-	if (!run) return;
-	const list = seen.get(run) ?? [];
-	list.push(reg);
-	seen.set(run, list);
+const record = (reg: () => Registration) => {
+	try {
+		const run = getCurrentEffect();
+		if (!run) return;
+		const list = seen.get(run) ?? [];
+		list.push(reg());
+		seen.set(run, list);
+	} catch (e) {
+		fail(e);
+	}
 };
 const targetName = (t: unknown) => {
 	if (typeof window !== "undefined" && t === window) return "window";
@@ -52,7 +57,10 @@ const install = () => {
 	};
 	const wrapListen = (orig: EventTarget["addEventListener"]) =>
 		function (this: EventTarget, type: string, ...rest: unknown[]) {
-			record({ kind: "listener", detail: `${targetName(this)} ${type}` });
+			record(() => ({
+				kind: "listener",
+				detail: `${targetName(this)} ${type}`,
+			}));
 			return (orig as (...a: unknown[]) => void).call(this, type, ...rest);
 		} as EventTarget["addEventListener"];
 	const proto = globalThis.EventTarget?.prototype;
@@ -69,7 +77,10 @@ const install = () => {
 		"setInterval",
 		(orig) =>
 			((handler: unknown, ms?: number, ...args: unknown[]) => {
-				record({ kind: "interval", detail: `setInterval ${ms ?? 0}ms` });
+				record(() => ({
+					kind: "interval",
+					detail: `setInterval ${ms ?? 0}ms`,
+				}));
 				return (orig as (...a: unknown[]) => unknown)(handler, ms, ...args);
 			}) as typeof setInterval,
 	);
@@ -86,7 +97,7 @@ const install = () => {
 			"observe",
 			(orig) =>
 				function (this: unknown, ...args: unknown[]) {
-					record({ kind: "observer", detail: name });
+					record(() => ({ kind: "observer", detail: name }));
 					return orig.apply(this, args);
 				},
 		);
