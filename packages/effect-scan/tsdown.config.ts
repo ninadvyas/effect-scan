@@ -7,6 +7,7 @@ export default defineConfig([
 			"src/auto.ts",
 			"src/tanstack-query.ts",
 			"src/swr.ts",
+			"src/http.ts",
 		],
 		format: ["esm", "cjs"],
 		dts: true,
