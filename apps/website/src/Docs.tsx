@@ -7,7 +7,7 @@ const TRIGGER: Record<RuleId, string> = {
 	E3: "An effect sets state, re-renders and runs again 10+ times in 1s. The breaker stops it.",
 	E4: "A passive effect sets state on 3 runs in a row: an extra render every time.",
 	E5: "An effect adds a listener, interval or observer and returns no cleanup.",
-	E6: "StrictMode ran a mount effect twice in development.",
+	E6: "In development StrictMode mounts effects twice. Flagged only when the second run repeats a request the first run didn't abort.",
 	E7: "An effect body takes longer than 16ms.",
 	E8: "useLayoutEffect sets state, forcing a sync re-render before paint.",
 	N1: "Same method, URL and body requested twice within 1s, or while the first is in flight.",

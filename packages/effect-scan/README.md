@@ -48,7 +48,7 @@ Per-framework snippets: [docs → install](https://effect-scan.makerhouse.in/doc
 | E3 | effect-loop | sets state that re-triggers itself, 10+ times in 1s (stopped by the breaker) |
 | E4 | cascading-render | sets state on every run: an extra render each time |
 | E5 | missing-cleanup | adds a listener, interval or observer and returns no cleanup |
-| E6 | strict-mode-double | StrictMode ran a mount effect twice |
+| E6 | strict-mode-double | StrictMode's second mount run repeated a request the first run didn't abort |
 | E7 | slow-effect | body takes longer than 16ms |
 | E8 | layout-effect-update | `useLayoutEffect` sets state before paint |
 | N1 | duplicate-request | same request twice within 1s or while in flight |
