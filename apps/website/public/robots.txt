@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /demo-api/
+
+Sitemap: https://effect-scan.makerhouse.in/sitemap.xml
