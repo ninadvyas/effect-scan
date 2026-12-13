@@ -84,7 +84,7 @@
 		"./auto.global.js": "./dist/auto.global.js"
 	},
 	"bin": {
-		"effect-scan": "./dist/cli.mjs"
+		"effect-scan": "dist/cli.mjs"
 	},
 	"files": [
 		"dist"

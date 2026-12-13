@@ -29,6 +29,11 @@ jobs:
         run: pnpm --filter effect-scan size
       - name: Overhead benchmark (commit-time budget)
         run: pnpm --filter effect-scan bench
+      - name: Package publishes as written (npm would silently drop fields it rewrites)
+        working-directory: packages/effect-scan
+        run: |
+          out=$(npm publish --dry-run 2>&1)
+          if echo "$out" | grep -q "auto-corrected"; then echo "$out" | grep "npm warn publish"; exit 1; fi
 
   react18:
     runs-on: ubuntu-latest
