@@ -52,5 +52,15 @@
 	<body>
 		<div id="root"></div>
 		<script type="module" src="/src/main.tsx"></script>
+		<script>
+			// Cloudflare Web Analytics. Live site only, so dev and prerender stay clean.
+			if (location.hostname === "effect-scan.makerhouse.in") {
+				const s = document.createElement("script");
+				s.defer = true;
+				s.src = "https://static.cloudflareinsights.com/beacon.min.js";
+				s.dataset.cfBeacon = '{"token": "a15ef722eb1e441695c333f01690ebc9"}';
+				document.body.appendChild(s);
+			}
+		</script>
 	</body>
 </html>

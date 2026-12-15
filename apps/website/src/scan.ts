@@ -1,7 +1,22 @@
 import { start } from "effect-scan";
 
+const nativeOpen = XMLHttpRequest.prototype.open;
+
 /** The real effect-scan, with its overlay and toolbar, running on this page. */
 export const engine = start({ ui: true, production: true });
+
+// Keep this site's own visit counter (Cloudflare) out of the demo's request list.
+const tracedOpen = XMLHttpRequest.prototype.open as (...a: unknown[]) => void;
+XMLHttpRequest.prototype.open = function (
+	this: XMLHttpRequest,
+	...args: unknown[]
+) {
+	const own = String(args[1]).startsWith("https://cloudflareinsights.com/");
+	return (own ? (nativeOpen as typeof tracedOpen) : tracedOpen).apply(
+		this,
+		args,
+	);
+} as typeof nativeOpen;
 export const store = engine.store;
 
 let ready: Promise<boolean> | null = null;
