@@ -32,7 +32,8 @@ jobs:
       - name: Package publishes as written (npm would silently drop fields it rewrites)
         working-directory: packages/effect-scan
         run: |
-          out=$(npm publish --dry-run 2>&1)
+          # Once this version is on npm the dry run refuses it. That is fine, anything else is not.
+          out=$(npm publish --dry-run 2>&1) || echo "$out" | grep -q "previously published" || { echo "$out"; exit 1; }
           if echo "$out" | grep -q "auto-corrected"; then echo "$out" | grep "npm warn publish"; exit 1; fi
 
   react18:
